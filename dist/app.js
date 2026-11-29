@@ -795,9 +795,11 @@ function normalizeStep(step) {
   step.time = /^([01]\d|2[0-3]):[0-5]\d$/.test(String(step.time||'')) ? String(step.time) : '';
   step.timeFlexible = Boolean(step.timeFlexible && !step.time);
   if(step.externalHelper&&typeof step.externalHelper==='object') {
+    const helperRole=String(step.externalHelper.role||'orderly');
     step.externalHelper={
       departmentId:String(step.externalHelper.departmentId||''),
       name:String(step.externalHelper.name||''),
+      role:['orderly','nurse','doctor','other'].includes(helperRole)?helperRole:'orderly',
       status:['working','delivered','done'].includes(step.externalHelper.status)?step.externalHelper.status:'working',
       at:validTimestamp(step.externalHelper.at)
     };
@@ -1178,7 +1180,8 @@ function externalHelperLabel(step) {
   const helper=step?.externalHelper;
   if(!helper)return '';
   const department=helper.departmentId?departmentLabel(helper.departmentId):'другое отделение';
-  return `${helper.name?`${helper.name} · `:''}санитар · ${department}`;
+  const role=({orderly:'Санитар / санитарка',nurse:'Медсестра',doctor:'Врач',other:'Другой сотрудник'})[helper.role]||'Сотрудник';
+  return `${helper.name?`${helper.name} · `:''}${role} · ${department}`;
 }
 function canUseExternalHelper(patient) {
   const step=patient&&currentStep(patient);
@@ -1723,16 +1726,18 @@ function teamPatientCompactView(patient) {
   if(workMode()!=='team') return '';
   const accepted=actorName(patient.acceptedBy,patient.acceptedByName);
   const assigned=actorName(patient.assignedTo,patient.assignedToName);
+  const working=['in_progress','in_or','pickup'].includes(currentStep(patient)?.state);
   if(!accepted&&!assigned)return '';
-  return `<div class="compact-assignee">${assigned?`В работе у: ${esc(assigned)}`:`Принял: ${esc(accepted)}`}</div>`;
+  return `<div class="compact-assignee">${assigned?`${working?'В работе у':'Передано'}: ${esc(assigned)}`:`Принял: ${esc(accepted)}`}</div>`;
 }
 
 function teamPatientMetaView(patient) {
   if(workMode()!=='team') return '';
   const bits=[];
+  const working=['in_progress','in_or','pickup'].includes(currentStep(patient)?.state);
   if(patient.createdBy||patient.createdByName) bits.push(`Добавил: ${actorName(patient.createdBy,patient.createdByName)||'сотрудник'}`);
   if(patient.acceptedBy||patient.acceptedByName) bits.push(`Принял: ${actorName(patient.acceptedBy,patient.acceptedByName)||'сотрудник'}`);
-  if(patient.assignedTo||patient.assignedToName) bits.push(`В работе у: ${actorName(patient.assignedTo,patient.assignedToName)||'сотрудник'}`);
+  if(patient.assignedTo||patient.assignedToName) bits.push(`${working?'В работе у':'Передано'}: ${actorName(patient.assignedTo,patient.assignedToName)||'сотрудник'}`);
   return bits.length?`<div class="team-patient-meta">${bits.map((text,index)=>`<span class="${index===bits.length-1&&patient.assignedTo?'assigned':''}">${esc(text)}</span>`).join('')}</div>`:'';
 }
 
@@ -1800,7 +1805,7 @@ function modalView() {
     const patient=state.patients.find(item=>item.id===modal.patient);
     const workers=team.members.filter(member=>['owner','orderly'].includes(member.role)&&member.user_id!==cloud.session?.user?.id);
     if(!patient)return '';
-    return `<div class="modal-backdrop" data-action="close"><section class="modal team-modal" onclick="event.stopPropagation()"><h2>Передать пациента</h2><p class="modal-sub">${esc(patient.surname)} · текущий этап продолжится, но ответственным станет выбранный сотрудник.</p><div class="role-options">${workers.map(member=>`<button data-action="team-handoff-confirm" data-patient="${esc(patient.id)}" data-member="${esc(member.user_id)}"><b>${esc(member.display_name)}</b><span>${esc(roleLabel(member.role))}</span></button>`).join('')||'<p class="empty compact-empty">Других санитаров в смене пока нет</p>'}</div><div class="modal-actions"><button class="secondary-btn" data-action="close">Отмена</button></div></section></div>`;
+    return `<div class="modal-backdrop" data-action="close"><section class="modal team-modal" onclick="event.stopPropagation()"><h2>Передать напарнику в MedFlow</h2><p class="modal-sub">${esc(patient.surname)} · выбранный участник смены получит поручение и уведомление. До его нажатия «Начать» карточка будет помечена «Передано», а не «В работе».</p><div class="role-options">${workers.map(member=>`<button data-action="team-handoff-confirm" data-patient="${esc(patient.id)}" data-member="${esc(member.user_id)}"><b>${esc(member.display_name)}</b><span>${esc(roleLabel(member.role))}</span></button>`).join('')||'<p class="empty compact-empty">Других санитаров в смене пока нет</p>'}</div><div class="modal-actions"><button class="secondary-btn" data-action="close">Отмена</button></div></section></div>`;
   }
   if(modal.type==='confirm-takeover') {
     const patient=state.patients.find(item=>item.id===modal.patient);
@@ -1812,7 +1817,7 @@ function modalView() {
     const patient=state.patients.find(item=>item.id===modal.patient),step=patient&&currentStep(patient);
     if(!patient||!step)return '';
     const operation=isOperationStep(step);
-    return `<div class="modal-backdrop" data-action="close"><section class="modal" onclick="event.stopPropagation()"><h2>Помог санитар другого отделения</h2><p class="modal-sub">${esc(patient.surname)} · ${esc(step.title)}. Отметка сохранится в карточке и истории.</p><form id="external-helper-form" class="form-grid external-helper-form"><div class="field full"><label>Из какого отделения</label><select name="department">${departmentOptions(patient.departmentId||ownDepartmentId())}</select></div><div class="field full"><label>Имя, если известно</label><input name="helper-name" placeholder="Можно не указывать" /></div><fieldset class="document-choice full"><legend>Что произошло?</legend><label><input required type="radio" name="helper-result" value="working" /><span><b>Передал — санитар выполняет</b><small>Этап останется в работе, но не будет закреплён за вами</small></span></label><label><input required type="radio" name="helper-result" value="done" /><span><b>${operation?'Уже доставил в оперблок':'Уже выполнил этот этап'}</b><small>${operation?'Пациент перейдёт в статус «В оперблоке»':'Текущий этап завершится, откроется следующий'}</small></span></label></fieldset></form><div class="modal-actions"><button class="secondary-btn" data-action="close">Назад</button><button class="primary-btn" data-action="confirm-external-helper" data-patient="${esc(patient.id)}">Сохранить</button></div></section></div>`;
+    return `<div class="modal-backdrop" data-action="close"><section class="modal" onclick="event.stopPropagation()"><h2>Помог сотрудник без MedFlow</h2><p class="modal-sub">${esc(patient.surname)} · ${esc(step.title)}. Мы только запишем помощь в карточку и историю — на аккаунт поручение не передаётся.</p><form id="external-helper-form" class="form-grid external-helper-form"><div class="field full"><label>Кто помог</label><select name="helper-role"><option value="orderly">Санитар / санитарка</option><option value="nurse">Медсестра</option><option value="doctor">Врач</option><option value="other">Другой сотрудник</option></select></div><div class="field full"><label>Из какого отделения</label><select name="department">${departmentOptions(patient.departmentId||ownDepartmentId())}</select></div><div class="field full"><label>Имя, если известно</label><input name="helper-name" placeholder="Можно не указывать" /></div><fieldset class="document-choice full"><legend>Что произошло?</legend><label><input required type="radio" name="helper-result" value="working" /><span><b>Передал — сотрудник выполняет</b><small>Этап останется в работе, но не будет закреплён за аккаунтом</small></span></label><label><input required type="radio" name="helper-result" value="done" /><span><b>${operation?'Уже доставил в оперблок':'Уже выполнил этот этап'}</b><small>${operation?'Пациент перейдёт в статус «В оперблоке»':'Текущий этап завершится, откроется следующий'}</small></span></label></fieldset></form><div class="modal-actions"><button class="secondary-btn" data-action="close">Назад</button><button class="primary-btn" data-action="confirm-external-helper" data-patient="${esc(patient.id)}">Сохранить</button></div></section></div>`;
   }
   if(modal.type==='confirm-incoming') {
     const patient=state.incoming.find(item=>item.id===modal.patient), step=patient&&currentStep(patient);
@@ -1937,8 +1942,8 @@ function modalView() {
         <button class="secondary-btn" data-action="pin" data-patient="${p.id}">${p.pinned?'Снять ручной приоритет':'Сделать следующим'}</button>
         <button class="secondary-btn" data-action="cancel-step" data-patient="${p.id}">Отменить текущий этап</button>
         <button class="secondary-btn" data-action="postpone-step" data-patient="${p.id}">Перенести текущий этап</button>
-        ${canUseExternalHelper(p)?`<button class="secondary-btn" data-action="external-helper-open" data-patient="${p.id}">Помог санитар другого отделения</button>`:''}
-        <button class="secondary-btn" data-action="handoff" data-patient="${p.id}">Передать другому сотруднику</button>
+        ${canUseExternalHelper(p)?`<button class="secondary-btn" data-action="external-helper-open" data-patient="${p.id}">Помог сотрудник без MedFlow</button>`:''}
+        <button class="secondary-btn" data-action="handoff" data-patient="${p.id}">Передать напарнику в MedFlow</button>
         <button class="danger-btn" data-action="delete-patient" data-patient="${p.id}">Удалить ошибочную карточку</button>
       </div>
       <div class="modal-actions"><button class="secondary-btn" data-action="close">Закрыть</button></div>
@@ -2060,8 +2065,8 @@ function modalView() {
       <div class="patient-list" style="margin-top:16px">
         <button class="secondary-btn" data-action="cancel-step" data-patient="${modal.patient}">Отменить текущий этап</button>
         <button class="secondary-btn" data-action="postpone-step" data-patient="${modal.patient}">Перенести на другой день</button>
-        ${canUseExternalHelper(state.patients.find(item=>item.id===modal.patient))?`<button class="secondary-btn" data-action="external-helper-open" data-patient="${modal.patient}">Помог санитар другого отделения</button>`:''}
-        <button class="secondary-btn" data-action="handoff" data-patient="${modal.patient}">Передал другому сотруднику</button>
+        ${canUseExternalHelper(state.patients.find(item=>item.id===modal.patient))?`<button class="secondary-btn" data-action="external-helper-open" data-patient="${modal.patient}">Помог сотрудник без MedFlow</button>`:''}
+        <button class="secondary-btn" data-action="handoff" data-patient="${modal.patient}">${activeTeamShift()?'Передать напарнику в MedFlow':'Передал другому сотруднику'}</button>
         <button class="danger-btn" data-action="delete-patient" data-patient="${modal.patient}">Удалить ошибочную карточку</button>
       </div><div class="modal-actions"><button class="secondary-btn" data-action="close">Закрыть</button></div></section></div>`;
   }
@@ -2411,7 +2416,7 @@ async function handleAction(action, el, e) {
     try {
       const result=await teamRpc('medflow_transfer_patient',{target_shift:team.shiftId,target_patient:patient.id,next_user:member.user_id});
       if(!result?.ok) throw new Error('Передача не подтверждена');
-      assignPatient(patient,member.user_id);log(patient,`Передано сотруднику: ${member.display_name}`);modal=null;save();return render(true);
+      assignPatient(patient,member.user_id);log(patient,`Передано напарнику в MedFlow: ${member.display_name}`);modal=null;cloud.message=`Передано: ${member.display_name}`;save();return render(true);
     } catch(error){cloud.message=error.message||'Не удалось передать пациента';modal=null;return render(true);}
   }
   if(action==='confirm-takeover') {
@@ -2438,15 +2443,15 @@ async function handleAction(action, el, e) {
   if(action==='confirm-external-helper') {
     const form=document.getElementById('external-helper-form');if(!form?.reportValidity())return;
     const patient=state.patients.find(item=>item.id===(el.dataset.patient||modal?.patient)),step=patient&&currentStep(patient);if(!patient||!step)return;
-    const fd=new FormData(form),result=String(fd.get('helper-result')||''),departmentId=String(fd.get('department')||''),name=String(fd.get('helper-name')||'').trim(),now=Date.now();
+    const fd=new FormData(form),result=String(fd.get('helper-result')||''),departmentId=String(fd.get('department')||''),name=String(fd.get('helper-name')||'').trim(),role=String(fd.get('helper-role')||'orderly'),now=Date.now();
     if(!['working','done'].includes(result))return;
     try {
       const claim=await claimPatientForWork(patient);
       if(!claim?.ok) { modal={type:'confirm-takeover',patient:patient.id,previousName:claim?.display_name||'другого сотрудника'};return render(true); }
     } catch(error) { cloud.message=error.message||'Не удалось проверить исполнителя';modal=null;return render(true); }
-    armUndo(result==='working'?'Этап передан санитару другого отделения':'Отмечена помощь санитара другого отделения');
+    armUndo(result==='working'?'Этап передан сотруднику без MedFlow':'Отмечена помощь сотрудника без MedFlow');
     patient.assignedTo='';patient.assignedToName='';queueTeamRelease(patient.id);patient.pinned=false;
-    step.externalHelper={departmentId,name,at:now,status:result==='working'?'working':isOperationStep(step)?'delivered':'done'};
+    step.externalHelper={departmentId,name,role,at:now,status:result==='working'?'working':isOperationStep(step)?'delivered':'done'};
     const helper=externalHelperLabel(step);
     if(result==='working') {
       step.state='in_progress';step.startedAt||=now;log(patient,`Передано: выполняет ${helper}`);
