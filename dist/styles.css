@@ -116,9 +116,11 @@ h1 { font-size:22px; letter-spacing:-.03em; }
 .compact-controls .timer { padding:6px 7px; text-align:center; }
 .compact-edit { width:34px; min-width:34px; min-height:36px; padding:0; grid-column:2; }
 .compact-assignee { margin-top:4px; color:#aebdb8; font-size:9px; line-height:1.2; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.compact-external-helper { margin-top:5px; color:#c8b985; font-size:9px; line-height:1.25; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .compact-care-flags { margin-top:4px; gap:4px; }
 .compact-care-flags span { min-width:23px; justify-content:center; padding:3px 5px; }
 .detail-warning { margin-top:10px; padding:9px 11px; border:1px solid rgba(203,182,122,.28); border-radius:10px; color:#c9b77e; font-size:12px; }
+.external-helper-note { margin-top:10px; padding:9px 11px; border:1px solid rgba(203,182,122,.22); border-radius:11px; color:#c9bd92; background:rgba(203,182,122,.04); font-size:11px; }
 .modal .team-patient-meta { padding:10px 0 0; }
 .patient-top { padding:15px 15px 11px; }
 .row { display:flex; align-items:center; gap:8px; }
@@ -287,6 +289,9 @@ h1 { font-size:22px; letter-spacing:-.03em; }
 .team-notice.important { border-color:rgba(226,183,105,.55); box-shadow:0 14px 36px rgba(0,0,0,.36),0 0 0 1px rgba(226,183,105,.12); }
 .team-notice.important b { color:#f0ce8e; }
 .takeover-warning { margin-top:13px; padding:10px 11px; border:1px solid rgba(215,125,137,.24); border-radius:12px; color:#d9c6c9; background:rgba(215,125,137,.055); font-size:11px; line-height:1.45; }
+.invite-result-modal { text-align:center; }
+.invite-result-code { margin:18px 0 6px; padding:16px 12px; border:1px solid rgba(151,195,184,.27); border-radius:15px; color:#dce8e5; background:rgba(151,195,184,.055); font-size:25px; font-weight:900; letter-spacing:.16em; font-variant-numeric:tabular-nums; }
+.external-helper-form .document-choice { grid-column:1/-1; }
 .notification-permission { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:12px; padding:11px 12px; border:1px solid rgba(226,183,105,.26); border-radius:14px; background:rgba(226,183,105,.055); }
 .notification-permission span { display:grid; gap:3px; min-width:0; }
 .notification-permission b { font-size:13px; color:#e9e4d8; }

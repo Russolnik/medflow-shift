@@ -545,7 +545,7 @@ const step = (title, state='waiting', type='other') => ({ id:title, title, state
 
 {
   const sw = fs.readFileSync(path.join(__dirname,'..','dist','sw.js'),'utf8');
-  assert.ok(sw.includes("medflow-shell-v54"));
+  assert.ok(sw.includes("medflow-shell-v55"));
   assert.ok(sw.includes("'./index.html', './styles.css', './app.js'"));
   assert.ok(sw.includes('ignoreSearch: true'));
   assert.ok(sw.includes("caches.match('./index.html')"));
@@ -787,6 +787,21 @@ const step = (title, state='waiting', type='other') => ({ id:title, title, state
   assert.ok(!html.includes('Подробная заметка'));
   assert.ok(!html.includes('compact-next'));
   assert.equal(api.teamPatientCompactView(patient),'');
+}
+
+{
+  const helperStep={...step('Рентген','in_progress','xray'),externalHelper:{departmentId:'department-own',name:'Алексей',status:'working',at:123}};
+  const patient={id:'external-help',surname:'Иванов',room:'2',departmentId:'department-own',transport:'Кресло',priority:'normal',block:'',pinned:false,careFlags:[],steps:[helperStep]};
+  assert.equal(api.canUseExternalHelper(patient),true);
+  assert.ok(api.externalHelperLabel(helperStep).includes('Алексей'));
+  assert.ok(api.externalHelperLabel(helperStep).includes('Наше отделение'));
+  assert.ok(api.compactPatientCard(patient).includes('Выполняет'));
+  const history=api.stepHistoryFacts({...helperStep,state:'done',finishedAt:456});
+  assert.ok(history.externalHelper.includes('санитар'));
+  const reset=api.resetStepTracking({...helperStep});
+  assert.equal(reset.externalHelper,undefined);
+  assert.ok(source.includes("modal={type:'team-invite',welcome:true"));
+  assert.ok(source.includes("modal={type:'team-invite-code'}"));
 }
 
 {
