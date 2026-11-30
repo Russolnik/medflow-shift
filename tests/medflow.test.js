@@ -872,7 +872,7 @@ const step = (title, state='waiting', type='other') => ({ id:title, title, state
 async function testExplicitTeamSelection() {
   // Let the initial auth redirect microtask complete before introducing a session.
   await Promise.resolve();
-  await vm.runInContext(`
+  await vm.runInNewContext(`
     (async()=>{
       const assert=globalThis.__teamAssert;
       const savedSync=syncSharedShift;
@@ -937,6 +937,7 @@ async function testExplicitTeamSelection() {
         }
         throw Error('Unexpected request: '+path);
       };
+      cloud.syncing=false;
       const pending=syncSharedShift({preferRemote:true});
       await remoteStarted;
       await leaveTeamShift();
