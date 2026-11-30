@@ -171,7 +171,11 @@ function storeUiState(next={}) {
 function loadTeamSession() {
   try {
     const value=JSON.parse(localStorage.getItem(TEAM_STORAGE_KEY))||{};
-    return {shiftId:state.settings.workMode==='team'?String(value.shiftId||''):'',accountId:String(value.accountId||''),title:String(value.title||''),role:String(value.role||''),displayName:String(value.displayName||''),remoteVersion:String(value.remoteVersion||''),lastLocalAt:Number(value.lastLocalAt)||0,lastSyncedAt:Number(value.lastSyncedAt)||0,members:Array.isArray(value.members)?value.members:[],pendingReleases:Array.isArray(value.pendingReleases)?value.pendingReleases:[],invite:null,loading:false,error:'',liveStatus:'connecting'};
+    const accountId=String(value.accountId||'');
+    // v56 could save a discovered membership as the active group without an
+    // explicit user choice. Legacy sessions have no accountId, so migrate them
+    // to personal mode once instead of restoring an unwanted shared shift.
+    return {shiftId:state.settings.workMode==='team'&&accountId?String(value.shiftId||''):'',accountId,title:String(value.title||''),role:String(value.role||''),displayName:String(value.displayName||''),remoteVersion:String(value.remoteVersion||''),lastLocalAt:Number(value.lastLocalAt)||0,lastSyncedAt:Number(value.lastSyncedAt)||0,members:Array.isArray(value.members)?value.members:[],pendingReleases:Array.isArray(value.pendingReleases)?value.pendingReleases:[],invite:null,loading:false,error:'',liveStatus:'connecting'};
   } catch { return {shiftId:'',accountId:'',title:'',role:'',displayName:'',remoteVersion:'',lastLocalAt:0,lastSyncedAt:0,members:[],pendingReleases:[],invite:null,loading:false,error:'',liveStatus:'off'}; }
 }
 function storeTeamSession(next={}) {
@@ -181,9 +185,7 @@ function storeTeamSession(next={}) {
 }
 function activeTeamShift() {
   const accountId=cloud.session?.user?.id;
-  // Only restore a locally selected shift for the same account. Legacy sessions
-  // have no accountId, so require evidence of membership in the saved session.
-  return Boolean(team.shiftId&&accountId&&(team.accountId?team.accountId===accountId:team.members.some(member=>member.user_id===accountId)));
+  return Boolean(team.shiftId&&accountId&&team.accountId===accountId);
 }
 function sameTeamSelection(shiftId,accountId) {
   return activeTeamShift()&&team.shiftId===shiftId&&cloud.session?.user?.id===accountId;

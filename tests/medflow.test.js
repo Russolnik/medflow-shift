@@ -896,6 +896,17 @@ async function testExplicitTeamSelection() {
       assert.equal(await restoreSelectedTeamShift(),false);
       assert.equal(requests.length,0,'personal mode must not query memberships');
 
+      // v56 could persist an automatically discovered membership with team
+      // mode but without an account binding. It must migrate to personal mode.
+      state.settings.workMode='team';
+      localStorage.setItem(TEAM_STORAGE_KEY,JSON.stringify({shiftId:'legacy-shift',members:[oldMembership]}));
+      team=loadTeamSession();
+      assert.equal(team.shiftId,'');
+      assert.equal(workMode(),'solo');
+      assert.equal(await restoreSelectedTeamShift(),false);
+      assert.equal(requests.length,0,'legacy membership must not be restored');
+      state.settings.workMode='solo';
+
       // Personal cloud data is not allowed to select team mode.
       const now=new Date().toISOString();
       applyRemoteState({payload:{...state,settings:{...state.settings,workMode:'team'}},updated_at:now});
