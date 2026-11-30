@@ -545,7 +545,7 @@ const step = (title, state='waiting', type='other') => ({ id:title, title, state
 
 {
   const sw = fs.readFileSync(path.join(__dirname,'..','dist','sw.js'),'utf8');
-  assert.ok(sw.includes("medflow-shell-v56"));
+  assert.ok(sw.includes("medflow-shell-v57"));
   assert.ok(sw.includes("'./index.html', './styles.css', './app.js'"));
   assert.ok(sw.includes('ignoreSearch: true'));
   assert.ok(sw.includes("caches.match('./index.html')"));
@@ -868,4 +868,90 @@ const step = (title, state='waiting', type='other') => ({ id:title, title, state
   assert.ok(source.includes("['owner','orderly','nurse'].includes(teamRole())"));
 }
 
-console.log('MedFlow: все сценарии пройдены');
+// Exercise real mode transitions with a mocked Supabase transport.
+async function testExplicitTeamSelection() {
+  // Let the initial auth redirect microtask complete before introducing a session.
+  await Promise.resolve();
+  await vm.runInContext(`
+    (async()=>{
+      const assert=globalThis.__teamAssert;
+      const savedSync=syncSharedShift;
+      const user={id:'account-one'};
+      const auth={user,access_token:'test-token'};
+      const oldMembership={shift_id:'old-shift',user_id:user.id,role:'owner',display_name:'Test'};
+      let requests=[];
+      cloudRequest=async(path,options={})=>{
+        requests.push(path);
+        if(path.includes('medflow_create_shift'))return 'new-shift';
+        if(path.includes('medflow_join_shift'))return 'joined-shift';
+        if(options.method==='DELETE')return null;
+        if(path.includes('medflow_shift_members'))return [oldMembership];
+        throw Error('Unexpected request: '+path);
+      };
+      storeCloudSession(auth);
+      state.settings.workMode='solo';
+      localStorage.setItem(TEAM_STORAGE_KEY,JSON.stringify({shiftId:'old-shift',members:[oldMembership]}));
+      team=loadTeamSession();
+      assert.equal(workMode(),'solo');
+      assert.equal(await restoreSelectedTeamShift(),false);
+      assert.equal(requests.length,0,'personal mode must not query memberships');
+
+      // Personal cloud data is not allowed to select team mode.
+      const now=new Date().toISOString();
+      applyRemoteState({payload:{...state,settings:{...state.settings,workMode:'team'}},updated_at:now});
+      assert.equal(state.settings.workMode,'solo');
+      assert.equal(workMode(),'solo');
+
+      syncSharedShift=async()=>{};
+      await createTeamShift('Test','Test');
+      assert.equal(workMode(),'team');
+      assert.equal(team.shiftId,'new-shift');
+      assert.equal(JSON.parse(localStorage.getItem(TEAM_STORAGE_KEY)).accountId,user.id);
+      team=loadTeamSession();
+      assert.equal(await restoreSelectedTeamShift(),true);
+      assert.equal(team.shiftId,'new-shift');
+
+      await leaveTeamShift();
+      const before=requests.length;
+      assert.equal(workMode(),'solo');
+      assert.equal(localStorage.getItem(TEAM_STORAGE_KEY),null);
+      assert.equal(await restoreSelectedTeamShift(),false);
+      assert.equal(requests.length,before,'leaving must not rediscover another membership');
+
+      await joinTeamShift('code','Test');
+      assert.equal(team.shiftId,'joined-shift');
+      assert.equal(workMode(),'team');
+      storeCloudSession({user:{id:'another-account'},access_token:'other-token'});
+      assert.equal(workMode(),'solo','a different account cannot inherit the selected shift');
+      assert.equal(await restoreSelectedTeamShift(),false);
+      storeCloudSession(auth);
+
+      // A team response arriving after the user leaves must not replace personal state.
+      syncSharedShift=savedSync;
+      let resolveRemote,startedRemote;
+      const remoteStarted=new Promise(resolve=>{startedRemote=resolve;});
+      cloudRequest=async(path,options={})=>{
+        if(options.method==='DELETE')return null;
+        if(path.includes('medflow_shifts')){
+          return new Promise(resolve=>{resolveRemote=resolve;startedRemote();});
+        }
+        throw Error('Unexpected request: '+path);
+      };
+      const pending=syncSharedShift({preferRemote:true});
+      await remoteStarted;
+      await leaveTeamShift();
+      const personalState=JSON.stringify(state);
+      resolveRemote([{id:'joined-shift',payload:{...state,shiftStartedAt:123},updated_at:now}]);
+      await pending;
+      assert.equal(workMode(),'solo');
+      assert.equal(JSON.stringify(state),personalState);
+    })()
+  `,sandbox);
+}
+sandbox.__teamAssert=assert;
+testExplicitTeamSelection().then(()=>{
+  console.log('MedFlow: все сценарии пройдены');
+}).catch(error=>{
+  console.error(error);
+  process.exitCode=1;
+});
