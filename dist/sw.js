@@ -1,5 +1,10 @@
-const CACHE = 'medflow-shell-v57';
-const SHELL = ['./index.html', './styles.css', './app.js', './manifest.webmanifest', './icon.svg'];
+const CACHE = 'medflow-shell-v58';
+const SHELL = [
+  './index.html', './styles.css', './app.js', './manifest.webmanifest', './icon.svg',
+  './icons/house.svg', './icons/inbox.svg', './icons/route.svg', './icons/ellipsis.svg',
+  './icons/search.svg', './icons/plus.svg', './icons/footprints.svg', './icons/armchair.svg',
+  './icons/bed-single.svg', './icons/clock.svg', './icons/siren.svg', './icons/stethoscope.svg'
+];
 
 self.addEventListener('install', event => {
   event.waitUntil((async () => {

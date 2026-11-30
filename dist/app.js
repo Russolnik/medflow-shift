@@ -1013,13 +1013,13 @@ function hasOperationSelection(form) {
   return primary==='operation'||[...form.querySelectorAll('[name="extra-direction"]:checked')].some(input=>input.value==='operation');
 }
 function searchBox(id,value,placeholder) {
-  return `<label class="search-box" for="${esc(id)}"><span aria-hidden="true">⌕</span><input id="${esc(id)}" value="${esc(value)}" placeholder="${esc(placeholder)}" aria-label="Поиск" autocomplete="off" enterkeyhint="search" /><button type="button" data-action="search-close" aria-label="Закрыть поиск">×</button></label>`;
+  return `<label class="search-box" for="${esc(id)}">${iconView('search','search-icon')}<input id="${esc(id)}" value="${esc(value)}" placeholder="${esc(placeholder)}" aria-label="Поиск" autocomplete="off" enterkeyhint="search" /><button type="button" data-action="search-close" aria-label="Закрыть поиск">×</button></label>`;
 }
 function searchKindForView() { return ['today','directions'].includes(view)?'patient':view==='contacts'?'contact':''; }
 function searchToggleView() {
   const kind=searchKindForView();if(!kind)return '';
   const value=kind==='contact'?contactSearch:patientSearch;
-  return `<button class="icon-btn search-toggle ${searchOpen||value?'active':''}" data-action="search-toggle" aria-label="${searchOpen?'Скрыть поиск':'Открыть поиск'}">⌕</button>`;
+  return `<button class="icon-btn search-toggle ${searchOpen||value?'active':''}" data-action="search-toggle" aria-label="${searchOpen?'Скрыть поиск':'Открыть поиск'}">${iconView('search','search-icon')}</button>`;
 }
 function activeSearchView() {
   const kind=searchKindForView();if(!kind||(!searchOpen&&!(kind==='contact'?contactSearch:patientSearch)))return '';
@@ -1214,7 +1214,7 @@ function showFloatingAdd(currentView=view, settings=state.settings) {
 function floatingAddView() {
   if(!showFloatingAdd())return '';
   if(uiState.fabCollapsed) return '<button class="fab collapsed" data-action="fab-expand" aria-label="Показать кнопку добавления">‹</button>';
-  return '<button class="fab" data-action="add" aria-label="Записать пациента" title="Свайп вправо — скрыть">＋</button>';
+  return `<button class="fab" data-action="add" aria-label="Записать пациента" title="Свайп вправо — скрыть">${iconView('plus','fab-icon')}</button>`;
 }
 function captureViewPosition() {
   const filters=Array.from(document.querySelectorAll?.('.filters') || []);
@@ -1323,16 +1323,16 @@ function render(preservePosition=false) {
   const active = sortPatients(state.patients.filter(p => !isComplete(p)));
   const completed = sortPatients(state.patients.filter(isComplete));
   document.getElementById('app').innerHTML = `
-    <main class="shell ${state.settings.travelMode?'travel-mode':''} ${workMode()}-mode">
+    <main class="shell v58-shell ${state.settings.travelMode?'travel-mode':''} ${workMode()}-mode">
       ${topbarView()}
       ${!appHydrating && view === 'directions' ? sortControl() : ''}
       ${appHydrating && activeTeamShift() ? sharedShiftLoadingView() : view === 'today' ? todayView(active, completed) : view === 'inbox' ? inboxView() : view === 'directions' ? directionsView() : view === 'contacts' ? contactsView() : view === 'history' ? historyView() : settingsView()}
     </main>
     ${appHydrating ? '' : floatingAddView()}
     <nav class="nav ${workMode()}-nav">
-      ${navButton('today','⌂','Сегодня')}
-      ${workMode()==='team'?navButton('inbox','＋','Новое',pendingIncoming().length):''}
-      ${navButton('directions','⌘','Направления')}
+      ${navButton('today','house','Сегодня')}
+      ${workMode()==='team'?navButton('inbox','inbox','Новое',pendingIncoming().length):''}
+      ${navButton('directions','route','Направления')}
       ${moreNavButton()}
     </nav>
     <input id="backup-file" class="visually-hidden" type="file" accept="application/json,.json" />
@@ -1362,10 +1362,11 @@ function teamNoticeView() {
   return teamNotice ? `<button class="team-notice ${prominent?'prominent':''} ${teamNoticeImportant?'important':''}" data-action="team-notice-open" role="status"><span>${esc(teamNotice)}</span><b>${teamNoticeTarget?'Открыть':'Понятно'}</b></button>` : '';
 }
 
-function navButton(id, icon, text, count=0) { return `<button class="nav-btn ${view===id?'active':''}" data-view="${id}"><b>${icon}</b>${text}${count?`<i class="nav-count">${count>99?'99+':count}</i>`:''}</button>`; }
+function iconView(name, className='') { return `<img class="ui-icon ${esc(className)}" src="./icons/${esc(name)}.svg" alt="" aria-hidden="true" />`; }
+function navButton(id, icon, text, count=0) { return `<button class="nav-btn ${view===id?'active':''}" data-view="${id}"><b>${iconView(icon,'nav-icon')}</b>${text}${count?`<i class="nav-count">${count>99?'99+':count}</i>`:''}</button>`; }
 function moreNavButton() {
   const active=['contacts','history','settings'].includes(view);
-  return `<button class="nav-btn ${active?'active':''}" data-action="open-more"><b>•••</b>Ещё</button>`;
+  return `<button class="nav-btn ${active?'active':''}" data-action="open-more"><b>${iconView('ellipsis','nav-icon')}</b>Ещё</button>`;
 }
 function topbarView() {
   const inlineAdd = canEditTeam() && addButtonPosition() === 'inline';
@@ -1377,6 +1378,8 @@ function topbarView() {
   const taskPercent = value => progress.tasks.total ? (value / progress.tasks.total * 100).toFixed(2) : 0;
   const patientCount = progress.patients.total ? `${progress.patients.done}/${progress.patients.total}` : '0';
   return `<header class="topbar today-topbar ${inlineAdd?'inline-add':''}">
+    <div class="today-heading"><span>Сегодня · ${workMode()==='team'?'общая смена':'личная смена'}</span><h1>Очередь</h1></div>
+    <div class="topbar-actions">${syncPillView()}${searchToggleView()}${inlineAdd?'<button class="icon-btn quick-add-btn" data-action="add" aria-label="Записать пациента">＋</button>':''}</div>
     <details class="shift-progress">
       <summary aria-label="Завершено маршрутов пациентов: ${progress.patients.done} из ${progress.patients.total}">
         <span class="progress-track" role="img" aria-label="Задачи: выполнено ${progress.tasks.done}, выполняется ${progress.tasks.active}, отменено или перенесено ${progress.tasks.cancelled}, ожидает ${progress.tasks.waiting}">
@@ -1394,7 +1397,6 @@ function topbarView() {
       </div>
       <p>Счётчик — пациенты, полоска — задачи. Удалённые ошибки не учитываются.</p>
     </details>
-    <div class="topbar-actions">${syncPillView()}${searchToggleView()}${inlineAdd?'<button class="icon-btn quick-add-btn" data-action="add" aria-label="Записать пациента">＋</button>':''}</div>
   </header>`;
 }
 function syncPillView() {
@@ -1425,13 +1427,15 @@ function todayView(active, completed) {
     ${activeTeamShift()&&notificationPermission()==='default'?`<aside class="notification-permission"><span><b>Уведомления команды выключены</b><small>Разреши их, чтобы не пропустить срочное поручение или задачу ко времени.</small></span><button data-action="notifications-enable">Включить</button></aside>`:''}
     ${pendingIncoming().length?`<button class="inbox-banner" data-view="inbox"><span><b>${pendingIncoming().length}</b><i>Новые поручения</i></span><strong>Посмотреть →</strong></button>`:''}
     ${activeSearchView()}
-    ${departmentFiltersView(true)}
-    ${engagedPatients.length ? `
-      <div class="section-head workstream-head status-section working"><h2>В работе</h2><span>${engaged} вне палаты</span></div>
-      <div class="patient-list">${engagedPatients.map(compactPatientCard).join('')}</div>
-    ` : ''}
-    <div class="section-head workstream-head queue-head status-section waiting"><h2>Ожидают</h2>${sortControl(true)}</div>
-    <div class="patient-list">${queuedPatients.length ? queuedPatients.map(compactPatientCard).join('') : '<div class="empty compact-empty">Очередь свободна</div>'}</div>
+    <div class="today-filter-bar">${departmentFiltersView(true)}</div>
+    <div class="today-stream">
+      ${engagedPatients.length ? `
+        <div class="section-head workstream-head status-section working"><div><h2>Сейчас главное</h2><span>${engaged} вне палаты</span></div></div>
+        <div class="patient-list focus-list">${engagedPatients.map((patient,index)=>compactPatientCard(patient,index===0?'focus':'')).join('')}</div>
+      ` : ''}
+      <div class="section-head workstream-head queue-head status-section waiting"><div><h2>Дальше</h2><span>${queuedPatients.length} ожидают</span></div>${sortControl(true)}</div>
+      <div class="patient-list">${queuedPatients.length ? queuedPatients.map(compactPatientCard).join('') : '<div class="empty compact-empty">Очередь свободна</div>'}</div>
+    </div>
     <section class="shift-summary" aria-label="Сводка смены">
       <div class="stat"><strong>${engaged}</strong><span>активных сейчас</span></div>
       <div class="stat"><strong>${ops}</strong><span>операции сегодня</span></div>
@@ -1711,23 +1715,37 @@ function settingsView() {
   `;
 }
 
-function compactPatientCard(p) {
+function patientBadgesView(p, urgent=false) {
+  const operation=hasTodayOperation(p);
+  return `${urgent?`<span class="badge urgent">${iconView('siren','badge-icon')}СРОЧНО</span>`:''}${operation?`<span class="badge operation">${iconView('stethoscope','badge-icon')}ОПЕРАЦИЯ</span>`:''}${operation&&p.block?`<span class="badge ${p.block}">${blockLabel(p.block)}</span>`:''}${p.pinned?'<span class="badge warn">СЛЕДУЮЩИЙ</span>':''}`;
+}
+
+function transportIconName(value='') {
+  const text=String(value).toLowerCase();
+  if(text.includes('крес')) return 'armchair';
+  if(text.includes('катал')||text.includes('леж')) return 'bed-single';
+  if(text.includes('пеш')||text.includes('ходит')||text.includes('сам')) return 'footprints';
+  return 'route';
+}
+
+function compactPatientCard(p, variant='') {
   const step = currentStep(p);
   const lastTerminal = [...p.steps].reverse().find(isTerminalStep);
   const next = nextWaitingStep(p);
   const urgent = step?.urgent || p.priority === 'urgent';
   const orStep = p.steps.find(s => ['in_or','pickup'].includes(s.state));
   const compactTitle = step?.state === 'in_progress' ? step.title : step ? stepTitle(step) : 'Маршрут завершён';
-  return `<article class="patient-card compact-card ${hasTodayOperation(p)?'operation-today':''} ${urgent?'urgent':''}" data-card-details="${esc(p.id)}" tabindex="0" aria-label="Открыть подробности: ${esc(p.surname)}">
+  return `<article class="patient-card compact-card ${variant==='focus'?'focus-card':''} ${hasTodayOperation(p)?'operation-today':''} ${urgent?'urgent':''}" data-card-details="${esc(p.id)}" tabindex="0" aria-label="Открыть подробности: ${esc(p.surname)}">
     <div class="compact-head">
       <div class="patient-name">${esc(p.surname)} <span class="patient-room">· п.${esc(p.room || '?')}</span></div>
-      <div class="badges">${urgent?'<span class="badge urgent">СРОЧНО</span>':''}${hasTodayOperation(p)&&p.block?`<span class="badge ${p.block}">${blockLabel(p.block)}</span>`:hasTodayOperation(p)?'<span class="badge operation">ОПЕРАЦИЯ</span>':''}${p.pinned?'<span class="badge warn">СЛЕДУЮЩИЙ</span>':''}</div>
+      <div class="badges">${patientBadgesView(p,urgent)}</div>
     </div>
     <div class="compact-body">
       <div class="compact-copy">
         <div class="current-label">Сейчас</div>
         <div class="compact-title">${esc(compactTitle)}</div>
-        ${step ? `<div class="compact-meta"><span>↗ ${esc(p.transport || 'уточнить')}</span>${stepTimeLabel(step)?`<span>◷ ${esc(stepTimeLabel(step))}</span>`:''}</div>${patientCareFlags(p).length?`<div class="care-flag-badges compact-care-flags">${patientCareFlags(p).map(item=>`<span title="${esc(`${item.label}: ${item.hint}`)}" aria-label="${esc(`${item.label}: ${item.hint}`)}">${item.icon}</span>`).join('')}</div>`:''}` : ''}
+        ${next?`<div class="compact-next">Далее: ${esc(next.title)}</div>`:''}
+        ${step ? `<div class="compact-meta"><span>${iconView(transportIconName(p.transport),'meta-icon')}${esc(p.transport || 'уточнить')}</span>${stepTimeLabel(step)?`<span>${iconView('clock','meta-icon')}${esc(stepTimeLabel(step))}</span>`:''}</div>${patientCareFlags(p).length?`<div class="care-flag-badges compact-care-flags">${patientCareFlags(p).map(item=>`<span title="${esc(`${item.label}: ${item.hint}`)}" aria-label="${esc(`${item.label}: ${item.hint}`)}">${item.icon}</span>`).join('')}</div>`:''}` : ''}
         ${step?.externalHelper?`<div class="compact-external-helper">${step.externalHelper.status==='working'?'Выполняет':'Помог'}: ${esc(externalHelperLabel(step))}</div>`:''}
         ${teamPatientCompactView(p)}
       </div>
@@ -1766,12 +1784,12 @@ function patientCard(p) {
   return `<article class="patient-card ${hasTodayOperation(p)?'operation-today':''} ${urgent?'urgent':''}">
     <div class="patient-top">
       <div class="row between"><div><div class="patient-name">${esc(p.surname)} <span class="patient-room">· п.${esc(p.room||'?')}</span></div></div>
-      <div class="badges">${urgent?'<span class="badge urgent">СРОЧНО</span>':''}${hasTodayOperation(p)&&p.block?`<span class="badge ${p.block}">${blockLabel(p.block)}</span>`:hasTodayOperation(p)?'<span class="badge operation">ОПЕРАЦИЯ</span>':''}${p.pinned?'<span class="badge warn">СЛЕДУЮЩИЙ</span>':''}</div></div>
+      <div class="badges">${patientBadgesView(p,urgent)}</div></div>
     </div>
     <div class="route">${p.steps.map((s,i)=>`<span class="step ${s.state==='done'?'done':s===step?'active':''}"><i>${s.state==='done'?'✓':i+1}</i>${esc(s.title)}</span>`).join('')}</div>
     <div class="current">
       <div class="row between"><div><div class="current-label">${step?'Текущий этап':'Маршрут завершён'}</div><div class="current-title">${step?esc(stepTitle(step)):'Всё выполнено'}</div></div>${operationTimersView(orStep)}</div>
-      <div class="meta"><span>↗ ${esc(p.transport||'Способ уточнить')}</span>${stepTimeLabel(step)?`<span>◷ ${esc(stepTimeLabel(step))}</span>`:''}</div>
+      <div class="meta"><span>${iconView(transportIconName(p.transport),'meta-icon')}${esc(p.transport||'Способ уточнить')}</span>${stepTimeLabel(step)?`<span>${iconView('clock','meta-icon')}${esc(stepTimeLabel(step))}</span>`:''}</div>
       ${patientCareFlags(p).length?`<div class="care-flag-badges">${patientCareFlags(p).map(item=>`<span>${item.icon} ${esc(item.label)}</span>`).join('')}</div>`:''}
       ${missing.length?`<button class="missing-data" data-action="edit-patient" data-patient="${esc(p.id)}">⚠ Уточнить: ${esc(missing.join(', '))}</button>`:''}
       ${p.note?`<div class="note">${esc(p.note)}</div>`:''}

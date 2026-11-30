@@ -1,17 +1,17 @@
 :root {
   color-scheme: dark;
-  --bg: #070a0e;
-  --surface: rgba(15, 19, 24, .94);
-  --surface-2: rgba(19, 24, 30, .96);
-  --surface-3: rgba(24, 30, 36, .96);
-  --line: rgba(222, 232, 235, .10);
-  --text: #eef1f2;
-  --muted: #889197;
-  --accent: #b8d3d0;
-  --accent-2: #a9c1cc;
-  --danger: #d77d89;
-  --warning: #cbb67a;
-  --ok: #90bbaa;
+  --bg: #090c10;
+  --surface: rgba(17, 22, 28, .95);
+  --surface-2: rgba(21, 27, 34, .97);
+  --surface-3: rgba(26, 33, 41, .98);
+  --line: rgba(196, 209, 216, .12);
+  --text: #f0f3f5;
+  --muted: #8d98a4;
+  --accent: #b9d1cf;
+  --accent-2: #9fb6c5;
+  --danger: #d77f7f;
+  --warning: #c9ae6b;
+  --ok: #77afa7;
   --purple: #aaa0bd;
   --shadow: 0 20px 55px rgba(0,0,0,.34);
 }
@@ -658,4 +658,199 @@ h1 { font-size:22px; letter-spacing:-.03em; }
 @keyframes sheet-in { from { opacity:0; transform:translateY(18px) scale(.99); } to { opacity:1; transform:translateY(0) scale(1); } }
 @media (prefers-reduced-motion:reduce) {
   *,*::before,*::after { scroll-behavior:auto!important; animation-duration:.01ms!important; animation-iteration-count:1!important; transition-duration:.01ms!important; }
+}
+
+/* v58 visual system: focus first, compact queue, restrained accents. */
+.ui-icon {
+  display:inline-block;
+  width:16px;
+  height:16px;
+  object-fit:contain;
+  filter:brightness(0) invert(1);
+  opacity:.76;
+  pointer-events:none;
+}
+.nav-icon { width:20px; height:20px; opacity:.72; }
+.nav-btn.active .nav-icon { opacity:1; }
+.search-icon { width:18px; height:18px; }
+.fab-icon { width:25px; height:25px; opacity:1; filter:brightness(0) saturate(100%); }
+.badge-icon { width:11px; height:11px; margin-right:4px; opacity:.86; }
+.meta-icon { flex:0 0 auto; width:12px; height:12px; margin-right:4px; opacity:.60; }
+.v58-shell .compact-meta > span,
+.v58-shell .meta > span { display:inline-flex; align-items:center; }
+.v58-shell { padding-top:16px; }
+.v58-shell .topbar { margin-bottom:13px; }
+.v58-shell .section-topbar { min-height:48px; margin-bottom:12px; }
+.v58-shell .section-topbar h1 { font-size:22px; letter-spacing:-.035em; }
+.v58-shell .today-topbar {
+  display:grid;
+  grid-template-columns:minmax(0,1fr) auto;
+  align-items:center;
+  gap:12px;
+}
+.v58-shell .today-heading { min-width:0; }
+.v58-shell .today-heading span {
+  display:block;
+  margin-bottom:3px;
+  color:var(--muted);
+  font-size:9px;
+  font-weight:800;
+  letter-spacing:.12em;
+  text-transform:uppercase;
+}
+.v58-shell .today-heading h1 { font-size:24px; line-height:1.05; letter-spacing:-.04em; }
+.v58-shell .today-topbar .topbar-actions { margin:0; width:auto; }
+.v58-shell .today-topbar .shift-progress {
+  grid-column:1/-1;
+  width:100%;
+  border-color:rgba(196,209,216,.10);
+  border-radius:15px;
+  background:rgba(17,22,28,.76);
+}
+.v58-shell .shift-progress summary { min-height:42px; padding-inline:12px; }
+.v58-shell .shift-progress summary b { font-size:15px; }
+.v58-shell .progress-track { height:5px; background:#202831; }
+.v58-shell .progress-track .progress-segment.done { background:#77afa7; }
+.v58-shell .progress-track .progress-segment.running { background:#c9ae6b; }
+.v58-shell .progress-track .progress-segment.stopped { background:#b56870; }
+.v58-shell .sync-pill { min-height:34px; padding:6px 10px; font-size:10px; background:rgba(17,22,28,.72); }
+.v58-shell .search-toggle { width:38px; min-height:38px; border-radius:12px; }
+
+.v58-shell .today-filter-bar { margin:1px 0 15px; }
+.v58-shell .today-filter-bar .patient-filter-row { gap:8px; margin:0; }
+.v58-shell .today-filter-bar .department-filter-wrap > span:first-child {
+  margin:0 0 5px 2px;
+  font-size:9px;
+  font-weight:800;
+  letter-spacing:.1em;
+}
+.v58-shell .today-filter-bar .department-select select {
+  min-height:40px;
+  padding-block:8px;
+  border-radius:12px;
+  background:#0f141a;
+  font-size:11px;
+}
+.v58-shell .status-section {
+  margin:11px 0 9px;
+  padding:4px 2px;
+  border:0;
+  border-radius:0;
+  background:transparent;
+}
+.v58-shell .status-section > div:first-child { min-width:0; }
+.v58-shell .status-section h2 { font-size:14px; letter-spacing:.005em; }
+.v58-shell .status-section > div:first-child > span { display:block; margin-top:2px; font-size:10px; }
+.v58-shell .queue-head .compact-sort { margin:0; }
+.v58-shell .compact-sort select { min-height:34px; width:116px; padding-inline:9px 26px; border-radius:10px; }
+
+.v58-shell .patient-list { gap:9px; }
+.v58-shell .patient-card {
+  border-radius:18px;
+  background:linear-gradient(145deg,rgba(18,24,30,.97),rgba(13,18,23,.96));
+  box-shadow:0 10px 26px rgba(0,0,0,.20);
+  backdrop-filter:none;
+}
+.v58-shell .patient-card::after { display:none; }
+.v58-shell .compact-card { min-height:94px; padding:12px 12px 12px 14px; }
+.v58-shell .compact-head { align-items:flex-start; }
+.v58-shell .compact-head .patient-name { padding-top:1px; font-size:16px; }
+.v58-shell .compact-head .badges { max-width:58%; gap:4px; }
+.v58-shell .compact-body { grid-template-columns:minmax(0,1fr) clamp(102px,31vw,138px); gap:10px; margin-top:8px; }
+.v58-shell .compact-title { font-size:14px; line-height:1.23; }
+.v58-shell .compact-next { margin-top:5px; color:#aab4bc; font-size:10px; }
+.v58-shell .compact-meta { margin-top:6px; gap:4px 9px; font-size:9.5px; }
+.v58-shell .compact-controls > .primary-btn,
+.v58-shell .compact-controls > .continue-btn { min-height:44px; border-radius:13px; }
+.v58-shell .badge { min-height:23px; padding:3px 7px; border-radius:8px; font-size:8.5px; letter-spacing:.045em; }
+.v58-shell .badge.urgent { color:#e4a0a5; border-color:rgba(215,127,127,.48); background:rgba(215,127,127,.055); }
+.v58-shell .badge.operation { color:#ddc887; border-color:rgba(201,174,107,.42); background:rgba(201,174,107,.045); }
+.v58-shell .badge.op { color:#c3b9d2; border-color:rgba(170,160,189,.42); background:rgba(170,160,189,.045); }
+.v58-shell .badge.angio { color:#a9d0c8; border-color:rgba(119,175,167,.44); background:rgba(119,175,167,.045); }
+.v58-shell .patient-card.operation-today:not(.urgent) { border-color:rgba(201,174,107,.35); box-shadow:inset 2px 0 0 rgba(201,174,107,.42),0 10px 26px rgba(0,0,0,.20); }
+.v58-shell .patient-card.urgent { border-color:rgba(215,127,127,.46); box-shadow:inset 2px 0 0 rgba(215,127,127,.55),0 10px 28px rgba(0,0,0,.23); }
+
+.v58-shell .focus-list { gap:9px; }
+.v58-shell .focus-card {
+  min-height:0;
+  padding:15px 15px 14px 18px;
+  border-color:rgba(201,174,107,.42);
+  border-radius:21px;
+  background:linear-gradient(145deg,rgba(201,174,107,.075),transparent 52%),#171d24;
+  box-shadow:0 14px 32px rgba(0,0,0,.25);
+}
+.v58-shell .focus-card .patient-name { font-size:20px; letter-spacing:-.025em; }
+.v58-shell .focus-card .patient-room { font-size:13px; }
+.v58-shell .focus-card .compact-body { display:block; margin-top:15px; }
+.v58-shell .focus-card .current-label { font-size:9px; letter-spacing:.12em; }
+.v58-shell .focus-card .compact-title { max-width:265px; margin-top:4px; font-size:17px; line-height:1.28; }
+.v58-shell .focus-card .compact-next { font-size:11px; }
+.v58-shell .focus-card .compact-meta { font-size:10px; }
+.v58-shell .focus-card .compact-controls {
+  display:grid;
+  grid-template-columns:minmax(82px,.55fr) minmax(150px,1.45fr);
+  align-items:stretch;
+  gap:8px;
+  margin-top:13px;
+}
+.v58-shell .focus-card .compact-controls > .timer-stack,
+.v58-shell .focus-card .compact-controls > .timer { grid-column:auto; width:auto; min-width:0; }
+.v58-shell .focus-card .compact-controls > .primary-btn { grid-column:2; min-height:50px; font-size:12px; }
+.v58-shell .focus-card .compact-controls > .continue-btn,
+.v58-shell .focus-card .compact-controls > .restore-btn { grid-column:1/-1; }
+.v58-shell .focus-card .timer { min-height:50px; display:grid; align-content:center; border-radius:13px; }
+
+.v58-shell .shift-summary { margin-top:13px; padding:5px; border-radius:15px; background:rgba(17,22,28,.62); }
+.v58-shell .completed-toggle { margin-top:11px; padding:12px 14px; border-radius:14px; background:rgba(17,22,28,.68); }
+
+.v58-shell .incoming-card,
+.v58-shell .contact-card,
+.v58-shell .shift-card,
+.v58-shell .settings-card,
+.v58-shell .direction-group {
+  border-color:rgba(196,209,216,.105);
+  background:rgba(17,22,28,.78);
+  box-shadow:0 8px 22px rgba(0,0,0,.12);
+}
+.v58-shell .incoming-card { border-radius:16px; }
+.v58-shell .incoming-card.urgent { border-color:rgba(215,127,127,.40); box-shadow:inset 2px 0 0 rgba(215,127,127,.52),0 8px 22px rgba(0,0,0,.14); }
+.v58-shell .direction-filters .chip,
+.v58-shell .chip { background:#10151b; }
+.v58-shell .direction-filters .chip.active,
+.v58-shell .chip.active { color:#edf2f2; border-color:rgba(185,209,207,.32); background:#192128; }
+.v58-shell .history-step { background:rgba(255,255,255,.012); }
+.v58-shell .modal { border-color:rgba(196,209,216,.14); background:#10151b; }
+.v58-shell .field input,
+.v58-shell .field select,
+.v58-shell .field textarea { border-color:rgba(196,209,216,.13); background:#080d12; }
+
+.nav {
+  border-radius:21px;
+  border-color:rgba(196,209,216,.12);
+  background:rgba(13,17,22,.95);
+  box-shadow:0 -8px 28px rgba(0,0,0,.28);
+}
+.nav-btn { min-height:54px; border-radius:15px; }
+.nav-btn b { display:grid; place-items:center; height:22px; margin-bottom:2px; font-size:0; }
+.nav-btn.active { color:#f0f3f5; background:#192028; }
+.fab { border-color:rgba(196,209,216,.22); border-radius:18px; background:#dce7e7; color:#101518; box-shadow:0 10px 28px rgba(0,0,0,.34); }
+.fab:hover,.fab:focus-visible,.fab:active { background:#eef4f3; color:#101518; }
+
+@media (max-width:480px) {
+  .v58-shell { padding:13px 13px 104px; }
+  .v58-shell .today-topbar { gap:9px; }
+  .v58-shell .today-heading h1 { font-size:22px; }
+  .v58-shell .sync-pill span { max-width:112px; overflow:hidden; text-overflow:ellipsis; }
+  .v58-shell .compact-head .badges { max-width:62%; }
+  .v58-shell .badge { padding-inline:6px; }
+  .v58-shell .focus-card .compact-controls { grid-template-columns:minmax(78px,.55fr) minmax(140px,1.45fr); }
+}
+
+@media (max-width:360px) {
+  .v58-shell .today-heading span { font-size:8px; }
+  .v58-shell .sync-pill span { max-width:76px; }
+  .v58-shell .patient-filter-row { grid-template-columns:1fr; }
+  .v58-shell .compact-head { display:grid; gap:7px; }
+  .v58-shell .compact-head .badges { max-width:none; justify-content:flex-start; }
+  .v58-shell .compact-body { grid-template-columns:minmax(0,1fr) 104px; }
 }

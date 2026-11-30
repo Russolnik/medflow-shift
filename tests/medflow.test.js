@@ -545,8 +545,12 @@ const step = (title, state='waiting', type='other') => ({ id:title, title, state
 
 {
   const sw = fs.readFileSync(path.join(__dirname,'..','dist','sw.js'),'utf8');
-  assert.ok(sw.includes("medflow-shell-v57"));
+  assert.ok(sw.includes("medflow-shell-v58"));
   assert.ok(sw.includes("'./index.html', './styles.css', './app.js'"));
+  assert.ok(sw.includes("'./icons/house.svg'"));
+  assert.ok(sw.includes("'./icons/stethoscope.svg'"));
+  assert.ok(fs.existsSync(path.join(__dirname,'..','dist','icons','house.svg')));
+  assert.ok(fs.existsSync(path.join(__dirname,'..','dist','icons','LUCIDE-LICENSE.txt')));
   assert.ok(sw.includes('ignoreSearch: true'));
   assert.ok(sw.includes("caches.match('./index.html')"));
   const manifest = JSON.parse(fs.readFileSync(path.join(__dirname,'..','dist','manifest.webmanifest'),'utf8'));
