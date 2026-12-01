@@ -545,7 +545,7 @@ const step = (title, state='waiting', type='other') => ({ id:title, title, state
 
 {
   const sw = fs.readFileSync(path.join(__dirname,'..','dist','sw.js'),'utf8');
-  assert.ok(sw.includes("medflow-shell-v60"));
+  assert.ok(sw.includes("medflow-shell-v61"));
   assert.ok(sw.includes("'./index.html', './styles.css', './app.js'"));
   assert.ok(sw.includes("'./icons/house.svg'"));
   assert.ok(sw.includes("'./icons/stethoscope.svg'"));
@@ -607,6 +607,10 @@ const step = (title, state='waiting', type='other') => ({ id:title, title, state
   assert.ok(source.includes('/auth/v1/recover'));
   assert.ok(source.includes("cloudRequest('/auth/v1/user'"));
   assert.ok(source.includes('data-route-type'));
+  assert.ok(source.includes('data-route-operation-block'));
+  assert.ok(source.includes('data-route-block'));
+  assert.ok(source.includes("block:p.block||''"));
+  assert.ok(source.includes("p.block=p.steps.some(isOperationStep)"));
   assert.ok(source.includes('Направление текущего этапа можно менять до начала выполнения'));
   assert.ok(source.includes('data-action="manage-departments"'));
   assert.ok(source.includes('data-department-filter'));

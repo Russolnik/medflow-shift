@@ -2050,10 +2050,12 @@ function modalView() {
   }
   if (modal.type === 'route') {
     const p = state.patients.find(x => x.id === modal.patient);
-    return `<div class="modal-backdrop" data-action="close"><section class="modal" onclick="event.stopPropagation()">
+    const routeHasOperation = modal.steps.some(isOperationStep);
+    return `<div class="modal-backdrop" data-action="close"><section class="modal route-modal" onclick="event.stopPropagation()">
       <h2>Цепочка · ${esc(p?.surname || '')}</h2><p class="modal-sub">Направление текущего этапа можно менять до начала выполнения</p>
-      <div class="route-editor">${modal.steps.map((s,i)=>{const editable=canEditRouteStep(s);const movable=s.state==='waiting';const canUp=movable&&i>0&&modal.steps[i-1].state==='waiting';const canDown=movable&&i<modal.steps.length-1&&modal.steps[i+1].state==='waiting';const hint=!editable?'Выполняемый или завершённый этап защищён':!movable?'Текущий этап можно изменить, но нельзя переставить':'Можно изменить, переставить или удалить';return `<div class="route-editor-item ${editable?'':'locked'}"><span class="route-index">${i+1}</span><div class="route-item-copy"><select class="route-type-select" data-route-type="${i}" aria-label="Направление этапа ${i+1}" ${editable?'':'disabled'}>${directionOptions(s.type,true)}</select><input class="route-title-input" data-route-title="${i}" value="${esc(s.title)}" aria-label="Название этапа ${i+1}" ${editable?'':'disabled'} /><div class="route-time-control"><input class="route-time-input" type="text" inputmode="numeric" autocomplete="off" maxlength="5" placeholder="08:00" data-route-time="${i}" value="${esc(s.time || '')}" aria-label="Время этапа ${i+1}" ${!editable||s.timeFlexible?'disabled':''} /><label><input type="checkbox" data-route-time-none="${i}" ${s.timeFlexible?'checked':''} ${editable?'':'disabled'} />без времени</label></div><small>${hint}</small></div><div class="route-tools"><button data-action="route-up" data-index="${i}" ${canUp?'':'disabled'}>↑</button><button data-action="route-down" data-index="${i}" ${canDown?'':'disabled'}>↓</button><button data-action="route-delete" data-index="${i}" ${movable?'':'disabled'}>×</button></div></div>`;}).join('')}</div>
-      <div class="route-add"><select id="route-type">${directionOptions('', true)}</select><input id="route-custom" placeholder="Своё название" /><div class="route-time-control"><input id="route-time" type="text" inputmode="numeric" autocomplete="off" maxlength="5" placeholder="08:00" aria-label="Время нового этапа" /><label><input id="route-time-none" type="checkbox" />без времени</label></div><button class="secondary-btn" data-action="route-add">＋ Добавить</button></div>
+      <div class="route-editor">${modal.steps.map((s,i)=>{const editable=canEditRouteStep(s);const movable=s.state==='waiting';const canUp=movable&&i>0&&modal.steps[i-1].state==='waiting';const canDown=movable&&i<modal.steps.length-1&&modal.steps[i+1].state==='waiting';const hint=!editable?'Этап уже выполняется или завершён':!movable?'Текущий этап можно изменить':'Можно изменить порядок или удалить';const customTitle=s.title===typeLabel(s.type)?'':s.title;return `<div class="route-editor-item ${editable?'':'locked'}"><div class="route-editor-head"><span class="route-index">${i+1}</span><select class="route-type-select" data-route-type="${i}" aria-label="Направление этапа ${i+1}" ${editable?'':'disabled'}>${directionOptions(s.type,true)}</select><div class="route-tools"><button data-action="route-up" data-index="${i}" aria-label="Поднять этап" ${canUp?'':'disabled'}>↑</button><button data-action="route-down" data-index="${i}" aria-label="Опустить этап" ${canDown?'':'disabled'}>↓</button><button data-action="route-delete" data-index="${i}" aria-label="Удалить этап" ${movable?'':'disabled'}>×</button></div></div><div class="route-item-copy"><input class="route-title-input" data-route-title="${i}" value="${esc(customTitle)}" placeholder="Уточнение (необязательно)" aria-label="Уточнение этапа ${i+1}" ${editable?'':'disabled'} /><div class="route-time-control"><input class="route-time-input" type="text" inputmode="numeric" autocomplete="off" maxlength="5" placeholder="08:00" data-route-time="${i}" value="${esc(s.time || '')}" aria-label="Время этапа ${i+1}" ${!editable||s.timeFlexible?'disabled':''} /><label><input type="checkbox" data-route-time-none="${i}" ${s.timeFlexible?'checked':''} ${editable?'':'disabled'} />без времени</label></div></div><small class="route-item-hint">${hint}</small></div>`;}).join('')}</div>
+      <section class="route-new-step"><b>Добавить следующий этап</b><div class="route-add"><select id="route-type" aria-label="Направление нового этапа">${directionOptions('', true)}</select><input id="route-custom" placeholder="Уточнение" aria-label="Уточнение нового этапа" /><div class="route-time-control"><input id="route-time" type="text" inputmode="numeric" autocomplete="off" maxlength="5" placeholder="08:00" aria-label="Время нового этапа" /><label><input id="route-time-none" type="checkbox" />без времени</label></div><button class="secondary-btn" data-action="route-add">＋ Добавить</button></div></section>
+      <label class="route-operation-block" data-route-operation-block ${routeHasOperation?'':'hidden'}><span>Оперблок для операции</span><select data-route-block><option value="" ${!modal.block?'selected':''}>Не указан</option><option value="op" ${modal.block==='op'?'selected':''}>ОПРБЛК</option><option value="angio" ${modal.block==='angio'?'selected':''}>АНГБЛК</option></select><small>Один блок применяется ко всем операциям в этой цепочке</small></label>
       <div class="modal-actions"><button class="secondary-btn" data-action="details" data-patient="${modal.patient}">Назад</button><button class="primary-btn" data-action="route-save" data-patient="${modal.patient}">Сохранить цепочку</button></div>
     </section></div>`;
   }
@@ -2195,10 +2197,14 @@ function bind() {
   const contactSearchInput=document.getElementById('contact-search');
   if(contactSearchInput) bindSearchInput(contactSearchInput,'contact');
   document.querySelectorAll('[data-sort-mode]').forEach(el=>el.onchange=()=>{ state.settings.sortMode=SORT_MODES.includes(el.value)?el.value:'priority'; save(); render(true); });
-  document.querySelectorAll('[data-route-title]').forEach(el=>el.oninput=()=>{ if(modal?.type==='route' && modal.steps[Number(el.dataset.routeTitle)]) modal.steps[Number(el.dataset.routeTitle)].title=el.value; });
+  const routeOperationField=document.querySelector('[data-route-operation-block]');
+  const routeNewType=document.getElementById('route-type');
+  const refreshRouteOperationField=()=>{if(!routeOperationField||modal?.type!=='route')return;routeOperationField.hidden=!(modal.steps.some(isOperationStep)||routeNewType?.value==='operation');};
+  document.querySelectorAll('[data-route-block]').forEach(el=>el.onchange=()=>{if(modal?.type==='route')modal.block=['op','angio'].includes(el.value)?el.value:'';});
+  document.querySelectorAll('[data-route-title]').forEach(el=>el.oninput=()=>{const step=modal?.type==='route'?modal.steps[Number(el.dataset.routeTitle)]:null;if(step)step.title=el.value.trim()?el.value:typeLabel(step.type);});
   document.querySelectorAll('[data-route-time]').forEach(el=>bindTimeInput(el,value=>{ if(modal?.type==='route' && modal.steps[Number(el.dataset.routeTime)]) modal.steps[Number(el.dataset.routeTime)].time=value; }));
   document.querySelectorAll('[data-route-time-none]').forEach(el=>el.onchange=()=>{const index=Number(el.dataset.routeTimeNone),step=modal?.type==='route'?modal.steps[index]:null,input=document.querySelector(`[data-route-time="${index}"]`);if(step){step.timeFlexible=el.checked;if(el.checked)step.time='';}if(input){input.disabled=el.checked;input.value=el.checked?'':step?.time||'';if(el.checked)input.setCustomValidity('');}});
-  document.querySelectorAll('[data-route-type]').forEach(el=>el.onchange=()=>{ const index=Number(el.dataset.routeType),step=modal?.type==='route'?modal.steps[index]:null;if(changeRouteStepType(step,el.value)){const title=document.querySelector(`[data-route-title="${index}"]`);if(title)title.value=step.title;} });
+  document.querySelectorAll('[data-route-type]').forEach(el=>el.onchange=()=>{ const index=Number(el.dataset.routeType),step=modal?.type==='route'?modal.steps[index]:null;if(changeRouteStepType(step,el.value)){const title=document.querySelector(`[data-route-title="${index}"]`);if(title)title.value='';refreshRouteOperationField();} });
   document.querySelectorAll('[data-time-input]').forEach(el=>bindTimeInput(el));
   document.querySelectorAll('[data-time-none]').forEach(el=>{const update=()=>{const input=document.querySelector(`[data-time-input="${el.dataset.timeNone}"]`);if(input){input.disabled=el.checked;if(el.checked){input.value='';input.setCustomValidity('');}}};el.onchange=update;update();});
   document.querySelectorAll('[data-time-now]').forEach(el=>el.onclick=()=>{const name=el.dataset.timeNow,input=document.querySelector(`[data-time-input="${name}"]`),none=document.querySelector(`[data-time-none="${name}"]`);if(!input)return;if(none)none.checked=false;input.disabled=false;const now=new Date();input.value=`${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}`;input.setCustomValidity('');});
@@ -2208,6 +2214,8 @@ function bind() {
   focusPatientEditField();
   const routeTimeNone=document.getElementById('route-time-none');
   const routeTimeInput=document.getElementById('route-time');if(routeTimeInput)bindTimeInput(routeTimeInput);
+  if(routeNewType)routeNewType.onchange=refreshRouteOperationField;
+  refreshRouteOperationField();
   if(routeTimeNone)routeTimeNone.onchange=()=>{const input=document.getElementById('route-time');if(input){input.disabled=routeTimeNone.checked;if(routeTimeNone.checked){input.value='';input.setCustomValidity('');}}};
   document.querySelectorAll('[data-direction-name]').forEach(el=>el.oninput=()=>{ const item=modal?.directions?.find(item=>item.id===el.dataset.directionName); if(item) item.label=el.value; });
   document.querySelectorAll('[data-department-name]').forEach(el=>el.oninput=()=>{ const item=modal?.departments?.find(item=>item.id===el.dataset.departmentName); if(item) item.label=el.value; });
@@ -2708,7 +2716,7 @@ async function handleAction(action, el, e) {
   }
   if (action==='edit-route') {
     const p=state.patients.find(p=>p.id===el.dataset.patient);
-    modal={type:'route',patient:p.id,steps:clone(p.steps)};
+    modal={type:'route',patient:p.id,steps:clone(p.steps),block:p.block||''};
     return render(true);
   }
   if (action==='route-up' || action==='route-down') {
@@ -2737,6 +2745,7 @@ async function handleAction(action, el, e) {
     }
     const pending=p.steps.filter(s=>!isTerminalStep(s));
     if(pending.length && !pending.some(s=>s.state!=='waiting')) pending[0].state='active';
+    p.block=p.steps.some(isOperationStep) && ['op','angio'].includes(modal.block) ? modal.block : '';
     syncPatientPriority(p,p.priority==='urgent');
     log(p,'Маршрут изменён'); modal={type:'details',patient:p.id}; save(); return render(true);
   }
