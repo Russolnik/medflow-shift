@@ -849,7 +849,9 @@ h1 { font-size:22px; letter-spacing:-.03em; }
 @media (max-width:360px) {
   .v58-shell .today-heading span { font-size:8px; }
   .v58-shell .sync-pill span { max-width:76px; }
-  .v58-shell .patient-filter-row { grid-template-columns:1fr; }
+  .v58-shell .patient-filter-row { grid-template-columns:minmax(0,1.35fr) minmax(0,.9fr); gap:6px; }
+  .v58-shell .today-filter-bar .department-select select { padding-inline:9px 26px; font-size:10px; }
+  .v58-shell .today-filter-bar .department-select i { right:10px; }
   .v58-shell .compact-head { display:grid; gap:7px; }
   .v58-shell .compact-head .badges { max-width:none; justify-content:flex-start; }
   .v58-shell .compact-body { grid-template-columns:minmax(0,1fr) 104px; }

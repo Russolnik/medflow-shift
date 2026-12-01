@@ -545,7 +545,7 @@ const step = (title, state='waiting', type='other') => ({ id:title, title, state
 
 {
   const sw = fs.readFileSync(path.join(__dirname,'..','dist','sw.js'),'utf8');
-  assert.ok(sw.includes("medflow-shell-v58"));
+  assert.ok(sw.includes("medflow-shell-v59"));
   assert.ok(sw.includes("'./index.html', './styles.css', './app.js'"));
   assert.ok(sw.includes("'./icons/house.svg'"));
   assert.ok(sw.includes("'./icons/stethoscope.svg'"));
@@ -557,6 +557,11 @@ const step = (title, state='waiting', type='other') => ({ id:title, title, state
   assert.equal(manifest.start_url,'./?pwa=51');
   assert.equal(manifest.scope,'./');
   assert.equal(manifest.display,'standalone');
+}
+
+{
+  const styles = fs.readFileSync(path.join(__dirname,'..','dist','styles.css'),'utf8');
+  assert.ok(styles.includes('.v58-shell .patient-filter-row { grid-template-columns:minmax(0,1.35fr) minmax(0,.9fr); gap:6px; }'));
 }
 
 {
