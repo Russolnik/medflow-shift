@@ -49,7 +49,7 @@ const CONTACT_ROLES = [
   { id: 'other', label: 'Другое' }
 ];
 
-const SORT_MODES = ['priority', 'department', 'time-asc', 'time-desc'];
+const SORT_MODES = ['priority', 'block', 'department', 'time-asc', 'time-desc'];
 const ADD_BUTTON_POSITIONS = ['floating', 'inline'];
 const APP_VIEWS = ['today', 'inbox', 'directions', 'contacts', 'history', 'settings'];
 const DOCUMENT_STATUSES = ['taken', 'not_required'];
@@ -1078,6 +1078,10 @@ function comparePatients(a, b, mode=state.settings.sortMode) {
   if (mode === 'priority') return score(b) - score(a) || compareOperationBlocks(a,b) || String(a.surname||'').localeCompare(String(b.surname||''),'ru');
   const fixedPriority = patient => patient.pinned ? 3 : (currentStep(patient)?.urgent || patient.priority === 'urgent') ? 2 : hasTodayOperation(patient) ? 1 : 0;
   const priorityDifference = fixedPriority(b) - fixedPriority(a);
+  if (mode === 'block') {
+    const blockDifference = compareOperationBlocks(a,b);
+    return blockDifference || priorityDifference || score(b) - score(a) || String(a.surname||'').localeCompare(String(b.surname||''),'ru');
+  }
   if (priorityDifference) return priorityDifference;
   if (mode === 'department') {
     const departmentDifference = departmentLabel(a.departmentId).localeCompare(departmentLabel(b.departmentId), 'ru');
@@ -1096,6 +1100,7 @@ function sortPatients(patients, mode=state.settings.sortMode) {
 function sortControl(compact=false) {
   return `<div class="sort-control ${compact?'compact-sort':''}">${compact?'':'<label for="sort-mode">Сортировка</label>'}<select id="sort-mode" data-sort-mode aria-label="Сортировка очереди">
     <option value="priority" ${state.settings.sortMode==='priority'?'selected':''}>${compact?'Приоритет':'По приоритету'}</option>
+    <option value="block" ${state.settings.sortMode==='block'?'selected':''}>${compact?'Оперблок':'По оперблоку'}</option>
     <option value="department" ${state.settings.sortMode==='department'?'selected':''}>${compact?'Отделение':'По отделению'}</option>
     <option value="time-asc" ${state.settings.sortMode==='time-asc'?'selected':''}>${compact?'Время ↑':'По времени: сначала ранние'}</option>
     <option value="time-desc" ${state.settings.sortMode==='time-desc'?'selected':''}>${compact?'Время ↓':'По времени: сначала поздние'}</option>

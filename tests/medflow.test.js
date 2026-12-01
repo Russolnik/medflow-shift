@@ -545,7 +545,7 @@ const step = (title, state='waiting', type='other') => ({ id:title, title, state
 
 {
   const sw = fs.readFileSync(path.join(__dirname,'..','dist','sw.js'),'utf8');
-  assert.ok(sw.includes("medflow-shell-v59"));
+  assert.ok(sw.includes("medflow-shell-v60"));
   assert.ok(sw.includes("'./index.html', './styles.css', './app.js'"));
   assert.ok(sw.includes("'./icons/house.svg'"));
   assert.ok(sw.includes("'./icons/stethoscope.svg'"));
@@ -775,6 +775,11 @@ const step = (title, state='waiting', type='other') => ({ id:title, title, state
   const sorted=api.sortPatients([angio,ordinary,op],'priority');
   assert.equal(sorted[0],op);
   assert.equal(sorted[1],angio);
+  const secondOp={surname:'Г',block:'op',priority:'operation',steps:[step('Операция','active','operation')]};
+  const secondAngio={surname:'Д',block:'angio',priority:'operation',steps:[step('Операция','active','operation')]};
+  const grouped=api.sortPatients([angio,ordinary,secondOp,secondAngio,op],'block');
+  assert.equal(grouped.map(patient=>patient.block).join(','),'op,op,angio,angio,');
+  assert.ok(source.includes('<option value="block"'));
   assert.equal(api.patientMatchesBlock(op,'op'),true);
   assert.equal(api.patientMatchesBlock(angio,'op'),false);
   assert.equal(api.safeDisplayName('worker@example.com'),'');
