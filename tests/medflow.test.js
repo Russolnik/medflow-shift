@@ -545,7 +545,7 @@ const step = (title, state='waiting', type='other') => ({ id:title, title, state
 
 {
   const sw = fs.readFileSync(path.join(__dirname,'..','dist','sw.js'),'utf8');
-  assert.ok(sw.includes("medflow-shell-v63"));
+  assert.ok(sw.includes("medflow-shell-v64"));
   assert.ok(sw.includes("'./index.html', './styles.css', './app.js'"));
   assert.ok(sw.includes("'./icons/house.svg'"));
   assert.ok(sw.includes("'./icons/stethoscope.svg'"));
@@ -790,6 +790,10 @@ const step = (title, state='waiting', type='other') => ({ id:title, title, state
   const ecg={surname:'З',departmentId:'department-own',block:'',priority:'normal',steps:[step('ЭКГ','active','ecg')]};
   const byDestination=api.sortPatients([xrayA,ecg,xrayB],'destination');
   assert.equal(byDestination.map(patient=>api.patientDestinationKey(patient)).join(','),'ecg,xray,xray');
+  const externalSamePriority={surname:'И',departmentId:'external-department',block:'',priority:'normal',steps:[step('Рентген','active','xray')]};
+  const ownSamePriority={surname:'К',departmentId:'department-own',block:'',priority:'normal',steps:[step('Рентген','active','xray')]};
+  assert.equal(api.sortPatients([externalSamePriority,ownSamePriority],'priority')[0],ownSamePriority);
+  assert.equal(api.sortPatients([externalSamePriority,ownSamePriority],'department')[0],ownSamePriority);
   assert.equal(api.patientMatchesBlock(op,'op'),true);
   assert.equal(api.patientMatchesBlock(angio,'op'),false);
   assert.equal(api.safeDisplayName('worker@example.com'),'');

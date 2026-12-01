@@ -1087,8 +1087,13 @@ function patientDestinationKey(patient) {
 function compareDestinations(a,b) {
   return patientDestinationKey(a).localeCompare(patientDestinationKey(b),'ru');
 }
+function departmentSortRank(patient) {
+  if(isOwnDepartment(patient)) return 0;
+  if(patient?.departmentId && getDepartments().some(item=>item.id===patient.departmentId)) return 1;
+  return 2;
+}
 function compareDepartments(a,b) {
-  return departmentLabel(a.departmentId).localeCompare(departmentLabel(b.departmentId),'ru');
+  return departmentSortRank(a)-departmentSortRank(b) || departmentLabel(a.departmentId).localeCompare(departmentLabel(b.departmentId),'ru');
 }
 function comparePatientTimes(a,b,descending=false) {
   const aTime=patientTimeMinutes(a), bTime=patientTimeMinutes(b);
@@ -1106,7 +1111,7 @@ function comparePatients(a, b, mode=state.settings.sortMode) {
   const blockDifference=compareOperationBlocks(a,b);
   const departmentDifference=compareDepartments(a,b);
   const timeDifference=comparePatientTimes(a,b);
-  if (mode === 'priority') return priorityDifference || destinationDifference || blockDifference || departmentDifference || timeDifference || compareSurnames(a,b);
+  if (mode === 'priority') return priorityDifference || departmentDifference || destinationDifference || blockDifference || timeDifference || compareSurnames(a,b);
   const fixedPriority = patient => patient.pinned ? 3 : (currentStep(patient)?.urgent || patient.priority === 'urgent') ? 2 : hasTodayOperation(patient) ? 1 : 0;
   if (mode === 'block') {
     return blockDifference || priorityDifference || departmentDifference || destinationDifference || timeDifference || compareSurnames(a,b);
@@ -2957,7 +2962,7 @@ globalThis.__MEDFLOW_TEST__={
   normalizeContact,contactRoleLabel,doctorOptions,patientDoctor,phoneHref,contactsView,contactCard,
   patientMatchesSearch,contactMatchesSearch,patientMissingFields,waitThresholds,undoView,
   normalizeTimeInput,formatTimeTyping,validateTimeInput,stepTimeLabel,patientCareFlags,directionPatientStatus,directionRegistryGroup,moreNavButton,workMode,entryTargetChoice,
-  operationBlockRank,compareOperationBlocks,patientDestinationKey,compareDestinations,patientMatchesBlock,safeDisplayName,compactPatientCard,teamPatientCompactView,
+  operationBlockRank,compareOperationBlocks,patientDestinationKey,compareDestinations,departmentSortRank,patientMatchesBlock,safeDisplayName,compactPatientCard,teamPatientCompactView,
   floatingAddView,teamChangeSummary,timedNotificationCandidates,timedReminderMessage,markAddedTimedReminders,notificationSettingsView,
   externalHelperLabel,canUseExternalHelper
 };
