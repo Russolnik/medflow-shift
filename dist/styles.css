@@ -127,6 +127,7 @@ h1 { font-size:22px; letter-spacing:-.03em; }
 .between { justify-content:space-between; }
 .patient-name { font-size:17px; font-weight:850; letter-spacing:-.015em; }
 .patient-room { color:var(--muted); font-size:13px; font-weight:650; letter-spacing:0; white-space:nowrap; }
+.external-department { display:inline-flex; max-width:68px; min-height:18px; margin-left:4px; padding:2px 5px; align-items:center; vertical-align:2px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; border:1px solid rgba(145,165,174,.22); border-radius:6px; color:#aab8bd; background:rgba(145,165,174,.035); font-size:8px; font-weight:850; letter-spacing:.035em; }
 .room { color:var(--muted); font-size:12px; margin-top:4px; }
 .badges { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:6px; }
 .badge { display:inline-flex; align-items:center; min-height:25px; padding:4px 8px; border-radius:8px; font-size:10px; font-weight:850; letter-spacing:.02em; }

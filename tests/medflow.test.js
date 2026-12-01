@@ -545,7 +545,7 @@ const step = (title, state='waiting', type='other') => ({ id:title, title, state
 
 {
   const sw = fs.readFileSync(path.join(__dirname,'..','dist','sw.js'),'utf8');
-  assert.ok(sw.includes("medflow-shell-v61"));
+  assert.ok(sw.includes("medflow-shell-v62"));
   assert.ok(sw.includes("'./index.html', './styles.css', './app.js'"));
   assert.ok(sw.includes("'./icons/house.svg'"));
   assert.ok(sw.includes("'./icons/stethoscope.svg'"));
@@ -797,6 +797,8 @@ const step = (title, state='waiting', type='other') => ({ id:title, title, state
     steps:[step('Операция','active','operation')]
   };
   const html=api.compactPatientCard(patient);
+  assert.equal(api.externalDepartmentLabel({departmentId:'department-own'}),'');
+  assert.ok(source.includes('class="external-department"'));
   assert.ok(html.includes('Смирнова'));
   assert.ok(html.includes('п.4'));
   assert.ok(html.includes('ОПРБЛК'));

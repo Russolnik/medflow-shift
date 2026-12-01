@@ -909,6 +909,10 @@ function getDepartments() { return state.departments || DEFAULT_DEPARTMENTS; }
 function ownDepartmentId() { return state.settings?.ownDepartmentId || getDepartments()[0]?.id || ''; }
 function departmentLabel(id) { return getDepartments().find(item => item.id === id)?.label || 'Не указано'; }
 function isOwnDepartment(patient) { return Boolean(patient?.departmentId && patient.departmentId === ownDepartmentId()); }
+function externalDepartmentLabel(patient) {
+  if (!patient?.departmentId || isOwnDepartment(patient)) return '';
+  return getDepartments().find(item => item.id === patient.departmentId)?.label || '';
+}
 function departmentOptions(selected='', includeUnknown=true) {
   return `${includeUnknown ? `<option value="" ${!selected?'selected':''}>Не указано</option>` : ''}${getDepartments().map(item => `<option value="${esc(item.id)}" ${item.id===selected?'selected':''}>${esc(item.label)}${item.id===ownDepartmentId()?' · наше':''}</option>`).join('')}`;
 }
@@ -1740,9 +1744,10 @@ function compactPatientCard(p, variant='') {
   const urgent = step?.urgent || p.priority === 'urgent';
   const orStep = p.steps.find(s => ['in_or','pickup'].includes(s.state));
   const compactTitle = step?.state === 'in_progress' ? step.title : step ? stepTitle(step) : 'Маршрут завершён';
+  const externalDepartment = externalDepartmentLabel(p);
   return `<article class="patient-card compact-card ${variant==='focus'?'focus-card':''} ${hasTodayOperation(p)?'operation-today':''} ${urgent?'urgent':''}" data-card-details="${esc(p.id)}" tabindex="0" aria-label="Открыть подробности: ${esc(p.surname)}">
     <div class="compact-head">
-      <div class="patient-name">${esc(p.surname)} <span class="patient-room">· п.${esc(p.room || '?')}</span></div>
+      <div class="patient-name">${esc(p.surname)} <span class="patient-room">· п.${esc(p.room || '?')}</span>${externalDepartment?` <span class="external-department" title="Другое отделение: ${esc(externalDepartment)}">${esc(externalDepartment)}</span>`:''}</div>
       <div class="badges">${patientBadgesView(p,urgent)}</div>
     </div>
     <div class="compact-body">
@@ -2925,7 +2930,7 @@ globalThis.__MEDFLOW_TEST__={
   fmtClock,durationBetween,operationElapsed,pickupTravelElapsed,operationTimersView,setStepDocument,documentStatusLabel,stepHistoryFacts,addButtonPosition,showFloatingAdd,
   captureViewPosition,restoreViewPosition,historyStepView,historyPatientCard,shiftCardView,inferShiftStart,historyView,settingsView,topbarView,
   resetStepTracking,restoreOrRepeatStep,restoreArchivedStep,mergeStep,mergePatient,mergeStates,concurrentPatientChanges,backupEnvelope,syncPillView,preopChecklistView,
-  getDepartments,ownDepartmentId,departmentLabel,isOwnDepartment,departmentOptions,patientMatchesDepartment,departmentFiltersView,
+  getDepartments,ownDepartmentId,departmentLabel,isOwnDepartment,externalDepartmentLabel,departmentOptions,patientMatchesDepartment,departmentFiltersView,
   normalizeContact,contactRoleLabel,doctorOptions,patientDoctor,phoneHref,contactsView,contactCard,
   patientMatchesSearch,contactMatchesSearch,patientMissingFields,waitThresholds,undoView,
   normalizeTimeInput,formatTimeTyping,validateTimeInput,stepTimeLabel,patientCareFlags,directionPatientStatus,directionRegistryGroup,moreNavButton,workMode,entryTargetChoice,
