@@ -545,7 +545,7 @@ const step = (title, state='waiting', type='other') => ({ id:title, title, state
 
 {
   const sw = fs.readFileSync(path.join(__dirname,'..','dist','sw.js'),'utf8');
-  assert.ok(sw.includes("medflow-shell-v62"));
+  assert.ok(sw.includes("medflow-shell-v63"));
   assert.ok(sw.includes("'./index.html', './styles.css', './app.js'"));
   assert.ok(sw.includes("'./icons/house.svg'"));
   assert.ok(sw.includes("'./icons/stethoscope.svg'"));
@@ -784,6 +784,12 @@ const step = (title, state='waiting', type='other') => ({ id:title, title, state
   const grouped=api.sortPatients([angio,ordinary,secondOp,secondAngio,op],'block');
   assert.equal(grouped.map(patient=>patient.block).join(','),'op,op,angio,angio,');
   assert.ok(source.includes('<option value="block"'));
+  assert.ok(source.includes('<option value="destination"'));
+  const xrayA={surname:'Е',departmentId:'department-own',block:'',priority:'normal',steps:[step('Рентген','active','xray')]};
+  const xrayB={surname:'Ж',departmentId:'department-own',block:'',priority:'normal',steps:[step('Рентген','active','xray')]};
+  const ecg={surname:'З',departmentId:'department-own',block:'',priority:'normal',steps:[step('ЭКГ','active','ecg')]};
+  const byDestination=api.sortPatients([xrayA,ecg,xrayB],'destination');
+  assert.equal(byDestination.map(patient=>api.patientDestinationKey(patient)).join(','),'ecg,xray,xray');
   assert.equal(api.patientMatchesBlock(op,'op'),true);
   assert.equal(api.patientMatchesBlock(angio,'op'),false);
   assert.equal(api.safeDisplayName('worker@example.com'),'');

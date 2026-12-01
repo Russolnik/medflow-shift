@@ -49,7 +49,7 @@ const CONTACT_ROLES = [
   { id: 'other', label: 'Другое' }
 ];
 
-const SORT_MODES = ['priority', 'block', 'department', 'time-asc', 'time-desc'];
+const SORT_MODES = ['priority', 'destination', 'block', 'department', 'time-asc', 'time-desc'];
 const ADD_BUTTON_POSITIONS = ['floating', 'inline'];
 const APP_VIEWS = ['today', 'inbox', 'directions', 'contacts', 'history', 'settings'];
 const DOCUMENT_STATUSES = ['taken', 'not_required'];
@@ -1078,25 +1078,47 @@ function operationBlockRank(patient) {
 function compareOperationBlocks(a,b) {
   return operationBlockRank(a)-operationBlockRank(b);
 }
+function patientDestinationKey(patient) {
+  const step=currentStep(patient) || patient?.steps?.find(item=>item.state==='done');
+  if(!step) return 'яяя';
+  const key=step.type==='other' ? step.title : step.type;
+  return String(key||step.title||'яяя').trim().toLocaleLowerCase('ru');
+}
+function compareDestinations(a,b) {
+  return patientDestinationKey(a).localeCompare(patientDestinationKey(b),'ru');
+}
+function compareDepartments(a,b) {
+  return departmentLabel(a.departmentId).localeCompare(departmentLabel(b.departmentId),'ru');
+}
+function comparePatientTimes(a,b,descending=false) {
+  const aTime=patientTimeMinutes(a), bTime=patientTimeMinutes(b);
+  if(aTime===null && bTime===null) return 0;
+  if(aTime===null) return 1;
+  if(bTime===null) return -1;
+  return descending ? bTime-aTime : aTime-bTime;
+}
+function compareSurnames(a,b) {
+  return String(a.surname||'').localeCompare(String(b.surname||''),'ru');
+}
 function comparePatients(a, b, mode=state.settings.sortMode) {
-  if (mode === 'priority') return score(b) - score(a) || compareOperationBlocks(a,b) || String(a.surname||'').localeCompare(String(b.surname||''),'ru');
+  const priorityDifference=score(b)-score(a);
+  const destinationDifference=compareDestinations(a,b);
+  const blockDifference=compareOperationBlocks(a,b);
+  const departmentDifference=compareDepartments(a,b);
+  const timeDifference=comparePatientTimes(a,b);
+  if (mode === 'priority') return priorityDifference || destinationDifference || blockDifference || departmentDifference || timeDifference || compareSurnames(a,b);
   const fixedPriority = patient => patient.pinned ? 3 : (currentStep(patient)?.urgent || patient.priority === 'urgent') ? 2 : hasTodayOperation(patient) ? 1 : 0;
-  const priorityDifference = fixedPriority(b) - fixedPriority(a);
   if (mode === 'block') {
-    const blockDifference = compareOperationBlocks(a,b);
-    return blockDifference || priorityDifference || score(b) - score(a) || String(a.surname||'').localeCompare(String(b.surname||''),'ru');
+    return blockDifference || priorityDifference || departmentDifference || destinationDifference || timeDifference || compareSurnames(a,b);
   }
-  if (priorityDifference) return priorityDifference;
   if (mode === 'department') {
-    const departmentDifference = departmentLabel(a.departmentId).localeCompare(departmentLabel(b.departmentId), 'ru');
-    return departmentDifference || score(b) - score(a) || compareOperationBlocks(a,b);
+    return departmentDifference || priorityDifference || destinationDifference || blockDifference || timeDifference || compareSurnames(a,b);
   }
-  const aTime = patientTimeMinutes(a), bTime = patientTimeMinutes(b);
-  if (aTime === null && bTime === null) return score(b) - score(a);
-  if (aTime === null) return 1;
-  if (bTime === null) return -1;
-  const timeDifference = mode === 'time-desc' ? bTime - aTime : aTime - bTime;
-  return timeDifference || score(b) - score(a) || compareOperationBlocks(a,b);
+  if (mode === 'destination') {
+    return destinationDifference || priorityDifference || blockDifference || departmentDifference || timeDifference || compareSurnames(a,b);
+  }
+  const protectedPriorityDifference=fixedPriority(b)-fixedPriority(a);
+  return protectedPriorityDifference || comparePatientTimes(a,b,mode==='time-desc') || destinationDifference || blockDifference || departmentDifference || compareSurnames(a,b);
 }
 function sortPatients(patients, mode=state.settings.sortMode) {
   return [...patients].sort((a,b) => comparePatients(a,b,mode));
@@ -1104,6 +1126,7 @@ function sortPatients(patients, mode=state.settings.sortMode) {
 function sortControl(compact=false) {
   return `<div class="sort-control ${compact?'compact-sort':''}">${compact?'':'<label for="sort-mode">Сортировка</label>'}<select id="sort-mode" data-sort-mode aria-label="Сортировка очереди">
     <option value="priority" ${state.settings.sortMode==='priority'?'selected':''}>${compact?'Приоритет':'По приоритету'}</option>
+    <option value="destination" ${state.settings.sortMode==='destination'?'selected':''}>${compact?'Направление':'По направлению'}</option>
     <option value="block" ${state.settings.sortMode==='block'?'selected':''}>${compact?'Оперблок':'По оперблоку'}</option>
     <option value="department" ${state.settings.sortMode==='department'?'selected':''}>${compact?'Отделение':'По отделению'}</option>
     <option value="time-asc" ${state.settings.sortMode==='time-asc'?'selected':''}>${compact?'Время ↑':'По времени: сначала ранние'}</option>
@@ -2934,7 +2957,7 @@ globalThis.__MEDFLOW_TEST__={
   normalizeContact,contactRoleLabel,doctorOptions,patientDoctor,phoneHref,contactsView,contactCard,
   patientMatchesSearch,contactMatchesSearch,patientMissingFields,waitThresholds,undoView,
   normalizeTimeInput,formatTimeTyping,validateTimeInput,stepTimeLabel,patientCareFlags,directionPatientStatus,directionRegistryGroup,moreNavButton,workMode,entryTargetChoice,
-  operationBlockRank,compareOperationBlocks,patientMatchesBlock,safeDisplayName,compactPatientCard,teamPatientCompactView,
+  operationBlockRank,compareOperationBlocks,patientDestinationKey,compareDestinations,patientMatchesBlock,safeDisplayName,compactPatientCard,teamPatientCompactView,
   floatingAddView,teamChangeSummary,timedNotificationCandidates,timedReminderMessage,markAddedTimedReminders,notificationSettingsView,
   externalHelperLabel,canUseExternalHelper
 };
