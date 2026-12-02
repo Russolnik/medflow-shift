@@ -142,6 +142,11 @@ let teamNoticeImportant = false;
 let teamNoticeTarget = '';
 let teamIgnoreRealtimeUntil = 0;
 let teamPendingRemote = false;
+let teamHydrating = false;
+let teamRemoteSyncTimer = null;
+let pendingBackgroundRender = false;
+let lastTeamNoticeKey = '';
+let lastTeamNoticeAt = 0;
 let authBusy = false;
 let appHydrating = Boolean(activeTeamShift() && navigator.onLine);
 let notificationCheckBusy = false;
@@ -333,13 +338,37 @@ function teamChangeSummary(localState,remoteState) {
   return null;
 }
 function showTeamNotice(message='Общая смена обновлена', important=false, target='', allowSystem=true) {
+  const noticeKey=`${message}|${important?'1':'0'}|${target}`;
+  if(noticeKey===lastTeamNoticeKey&&Date.now()-lastTeamNoticeAt<15000)return;
+  lastTeamNoticeKey=noticeKey;
+  lastTeamNoticeAt=Date.now();
   teamNotice=message;
   teamNoticeImportant=important;
   teamNoticeTarget=target;
   if(teamNoticeTimer) clearTimeout(teamNoticeTimer);
-  teamNoticeTimer=setTimeout(()=>{teamNotice=null;teamNoticeImportant=false;teamNoticeTarget='';teamNoticeTimer=null;if(!modal)render(true);},5000);
+  teamNoticeTimer=setTimeout(()=>{teamNotice=null;teamNoticeImportant=false;teamNoticeTarget='';teamNoticeTimer=null;requestBackgroundRender(true);},5000);
   const level=uiState.notificationLevel;
   if(allowSystem&&document.hidden&&level!=='off'&&(level==='all'||important)) showSystemNotification(message);
+}
+function activeEditor() {
+  const element=document.activeElement;
+  return Boolean(element&&typeof element.matches==='function'&&element.matches('input, textarea, select, [contenteditable="true"]'));
+}
+function requestBackgroundRender(preservePosition=true) {
+  if(modal||activeEditor()) { pendingBackgroundRender=true; return false; }
+  pendingBackgroundRender=false;
+  render(preservePosition);
+  return true;
+}
+function queueSharedShiftPull(delay=120) {
+  teamPendingRemote=true;
+  if(teamRemoteSyncTimer)clearTimeout(teamRemoteSyncTimer);
+  teamRemoteSyncTimer=setTimeout(async()=>{
+    teamRemoteSyncTimer=null;
+    if(!activeTeamShift()||!navigator.onLine)return;
+    if(cloud.syncing||teamHydrating||hasOpenWorkForm()||activeEditor()) { queueSharedShiftPull(600); return; }
+    await syncSharedShift();
+  },delay);
 }
 function notificationPermission() {
   return 'Notification' in globalThis ? Notification.permission : 'unsupported';
@@ -364,13 +393,13 @@ function connectTeamRealtime() {
     team.liveStatus='connecting';
     send('phx_join',{config:{broadcast:{self:false},presence:{key:cloud.session?.user?.id||''},postgres_changes:[{event:'UPDATE',schema:'public',table:'medflow_shifts',filter:`id=eq.${team.shiftId}`}]},access_token:cloud.session?.access_token||''});
     teamLiveHeartbeat=setInterval(()=>send('heartbeat',{},'phoenix'),25000);
-    if(!modal&&view==='settings')render(true);
+    if(view==='settings')requestBackgroundRender(true);
   };
   socket.onmessage=async event=>{
     let message;try{message=JSON.parse(event.data);}catch{return;}
     if(message?.event==='phx_reply'&&message?.payload?.status==='ok') {
       team.liveStatus='live';
-      if(!modal&&view==='settings')render(true);
+      if(view==='settings')requestBackgroundRender(true);
       return;
     }
     if(message?.event==='phx_reply'&&message?.payload?.status==='error') {
@@ -388,15 +417,12 @@ function connectTeamRealtime() {
     const record=message?.payload?.data?.record||message?.payload?.record;
     if(record?.id&&record.id!==team.shiftId)return;
     if(Date.now()<teamIgnoreRealtimeUntil)return;
-    teamPendingRemote=true;
-    if(hasOpenWorkForm())showTeamNotice('Изменения команды применятся после закрытия формы',false,'',false);
-    await syncSharedShift();
-    if(!modal)render(true);
+    queueSharedShiftPull();
   };
   socket.onclose=()=>{
     if(teamLiveHeartbeat)clearInterval(teamLiveHeartbeat);teamLiveHeartbeat=null;teamLiveSocket=null;
     team.liveStatus=navigator.onLine?'reconnecting':'off';
-    if(!modal&&view==='settings')render(true);
+    if(view==='settings')requestBackgroundRender(true);
     if(activeTeamShift()&&navigator.onLine)teamLiveReconnect=setTimeout(connectTeamRealtime,TEAM_LIVE_RECONNECT);
   };
   socket.onerror=()=>{try{socket.close();}catch{}};
@@ -501,15 +527,21 @@ async function restoreSelectedTeamShift() {
 }
 async function createTeamShift(title,displayName) {
   const shiftId=await teamRpc('medflow_create_shift',{shift_title:title,member_name:displayName,initial_payload:state});
+  if(syncTimer)clearTimeout(syncTimer);syncTimer=null;
+  teamHydrating=true;
   storeTeamSession({shiftId:String(shiftId||'').replaceAll('"',''),accountId:cloud.session.user.id,title:title||'Рабочая смена',role:'owner',displayName,remoteVersion:'',lastLocalAt:localUpdatedAt,members:[],pendingReleases:[],invite:null});
   state.settings.workMode='team'; localStorage.setItem(STORAGE_KEY,JSON.stringify(state));
-  await fetchTeamMembers(); await syncSharedShift({preferRemote:true});
+  try { await fetchTeamMembers(); await syncSharedShift({preferRemote:true,initial:true}); }
+  finally { teamHydrating=false; }
 }
 async function joinTeamShift(code,displayName) {
   const shiftId=await teamRpc('medflow_join_shift',{invite_code:code,member_name:displayName});
+  if(syncTimer)clearTimeout(syncTimer);syncTimer=null;
+  teamHydrating=true;
   storeTeamSession({shiftId:String(shiftId||'').replaceAll('"',''),accountId:cloud.session.user.id,title:'',role:'',displayName,remoteVersion:'',lastLocalAt:0,members:[],pendingReleases:[],invite:null});
   state.settings.workMode='team'; localStorage.setItem(STORAGE_KEY,JSON.stringify(state));
-  await fetchTeamMembers(); await syncSharedShift({preferRemote:true});
+  try { await fetchTeamMembers(); await syncSharedShift({preferRemote:true,initial:true}); }
+  finally { teamHydrating=false; }
 }
 async function createTeamInvite(role) {
   const code=await teamRpc('medflow_create_shift_invite',{target_shift:team.shiftId,member_role:role});
@@ -525,7 +557,7 @@ async function leaveTeamShift() {
   state.settings.workMode='solo'; save();
 }
 async function pushSharedShift(expectedVersion=team.remoteVersion) {
-  if(!activeTeamShift()||!navigator.onLine||!canEditTeam()) return false;
+  if(!activeTeamShift()||!navigator.onLine||!canEditTeam()||teamHydrating||!team.remoteVersion) return false;
   const shiftId=team.shiftId, accountId=cloud.session.user.id;
   teamIgnoreRealtimeUntil=Date.now()+1800;
   const result=await teamRpc('medflow_update_shift',{target_shift:shiftId,expected_updated_at:expectedVersion||null,next_payload:state});
@@ -536,8 +568,8 @@ async function pushSharedShift(expectedVersion=team.remoteVersion) {
   cloud.lastSyncedAt=syncedAt; cloud.status='synced'; cloud.message='Общая смена сохранена'; clearCloudRetry();
   return result;
 }
-async function syncSharedShift({preferRemote=false}={}) {
-  if(cloud.syncing||!activeTeamShift()) return;
+async function syncSharedShift({preferRemote=false,initial=false}={}) {
+  if((cloud.syncing&&!initial)||!activeTeamShift()||(teamHydrating&&!initial)) return false;
   if(!navigator.onLine){cloud.status='offline';cloud.message='Общая смена сохранена на устройстве';return;}
   if(deferSyncForOpenForm()) return;
   const shiftId=team.shiftId, accountId=cloud.session.user.id;
@@ -553,7 +585,7 @@ async function syncSharedShift({preferRemote=false}={}) {
     const localBeforeSync=state;
     const changeSummary=remoteChanged?teamChangeSummary(localBeforeSync,remote.payload):null;
     const localDirty=localUpdatedAt>(team.lastLocalAt||0);
-    if(preferRemote||(!localDirty&&(remoteChanged||!team.remoteVersion))) {
+    if(preferRemote||!team.remoteVersion||(!localDirty&&remoteChanged)) {
       state=normalizeState(clone(remote.payload)); state.settings.workMode='team';
       localStorage.setItem(STORAGE_KEY,JSON.stringify(state)); localUpdatedAt=Date.now(); localStorage.setItem(SYNC_META_KEY,String(localUpdatedAt));
       const syncedAt=Date.now();
@@ -586,8 +618,10 @@ async function syncSharedShift({preferRemote=false}={}) {
     }
     teamPendingRemote=false;
     await fetchTeamMembers(); clearCloudRetry();
+    return true;
   } catch(error) { cloud.status='error';cloud.message=error.message||'Не удалось синхронизировать общую смену';scheduleCloudRetry(); }
-  finally {appHydrating=false;cloud.syncing=false;if(!modal)render(true);}
+  finally {if(initial)teamHydrating=false;appHydrating=false;cloud.syncing=false;requestBackgroundRender(true);}
+  return false;
 }
 async function pushCloudState() {
   if(activeTeamShift()) return pushSharedShift();
@@ -637,12 +671,15 @@ async function syncCloudState({preferRemote=false}={}) {
   if (deferSyncForOpenForm()) return;
   cloud.syncing = true;
   cloud.status = 'syncing';
-  if (!modal && (view === 'settings' || view === 'today')) render(true);
+  const syncAccountId=cloud.session.user.id;
+  const personalContextValid=()=>cloud.session?.user?.id===syncAccountId&&!activeTeamShift();
+  if (view === 'settings' || view === 'today') requestBackgroundRender(true);
   try {
     const ready = await ensureCloudSession();
-    if (!ready) return;
+    if (!ready||!personalContextValid()) return;
     if (deferSyncForOpenForm()) return;
     const rows = await cloudRequest(`/rest/v1/medflow_states?select=payload,client_updated_at,updated_at&user_id=eq.${encodeURIComponent(cloud.session.user.id)}&limit=1`);
+    if(!personalContextValid())return;
     if (deferSyncForOpenForm()) return;
     const remote = rows?.[0];
     const remoteAt = remote ? new Date(remote.client_updated_at || remote.updated_at).getTime() : 0;
@@ -666,7 +703,7 @@ async function syncCloudState({preferRemote=false}={}) {
     scheduleCloudRetry();
   } finally {
     cloud.syncing = false;
-    if (!modal && (view === 'settings' || view === 'today')) render(true);
+    if (view === 'settings' || view === 'today') requestBackgroundRender(true);
   }
 }
 function scheduleCloudSync() {
@@ -777,18 +814,38 @@ function exportBackup() {
   document.body.appendChild(link); link.click(); link.remove(); URL.revokeObjectURL(link.href);
 }
 async function requestPasswordReset(email) {
-  return cloudRequest(`/auth/v1/recover?redirect_to=${encodeURIComponent(authRedirectUrl())}`,{method:'POST',body:JSON.stringify({email})},false);
+  const redirectTo=authRedirectUrl();
+  return cloudRequest(`/auth/v1/recover?redirect_to=${encodeURIComponent(redirectTo)}`,{method:'POST',body:JSON.stringify({email,redirect_to:redirectTo})},false);
+}
+function authUserFromToken(accessToken) {
+  try {
+    const encoded=String(accessToken||'').split('.')[1];
+    if(!encoded||typeof globalThis.atob!=='function')return null;
+    const base64=encoded.replace(/-/g,'+').replace(/_/g,'/');
+    const claims=JSON.parse(globalThis.atob(base64.padEnd(Math.ceil(base64.length/4)*4,'=')));
+    return {id:claims.sub||'',email:claims.email||'',user_metadata:claims.user_metadata||{}};
+  } catch { return null; }
 }
 async function handleAuthRedirect() {
   if(typeof location==='undefined' || !location.hash) return;
   const params=new URLSearchParams(location.hash.slice(1));
+  if(params.get('error')) {
+    const message=params.get('error_description')||'Ссылка недействительна или уже использована';
+    if(typeof history!=='undefined') history.replaceState(null,'',`${location.pathname}${location.search}`);
+    modal={type:'cloud-auth',authMode:'recover',error:message};
+    render();
+    return;
+  }
   if(!params.get('access_token')) return;
   const accessToken=params.get('access_token'), refreshToken=params.get('refresh_token');
+  const recovery=params.get('type')==='recovery';
+  const session={access_token:accessToken,refresh_token:refreshToken,expires_at:Math.floor(Date.now()/1000)+Number(params.get('expires_in')||3600),user:authUserFromToken(accessToken)};
+  storeCloudSession(session);
+  if(recovery){modal={type:'password-update',error:''};render();}
   const user=await cloudRequest('/auth/v1/user',{headers:{Authorization:`Bearer ${accessToken}`}},false);
-  storeCloudSession({access_token:accessToken,refresh_token:refreshToken,expires_at:Math.floor(Date.now()/1000)+Number(params.get('expires_in')||3600),user});
+  storeCloudSession({...session,user});
   if(typeof history!=='undefined') history.replaceState(null,'',`${location.pathname}${location.search}`);
-  if(params.get('type')==='recovery') modal={type:'password-update',error:''};
-  else modal={type:'auth-confirmed',email:user?.email||''};
+  if(!recovery) modal={type:'auth-confirmed',email:user?.email||''};
   render();
 }
 function esc(value='') { return String(value).replace(/[&<>'"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[c])); }
@@ -1353,6 +1410,7 @@ function restoreModalDraft() {
 }
 
 function render(preservePosition=false) {
+  pendingBackgroundRender=false;
   if (view === 'inbox' && !activeTeamShift()) view = 'today';
   if (uiState.view !== view) storeUiState({view});
   captureModalDraft();
@@ -2964,9 +3022,9 @@ globalThis.__MEDFLOW_TEST__={
   normalizeTimeInput,formatTimeTyping,validateTimeInput,stepTimeLabel,patientCareFlags,directionPatientStatus,directionRegistryGroup,moreNavButton,workMode,entryTargetChoice,
   operationBlockRank,compareOperationBlocks,patientDestinationKey,compareDestinations,departmentSortRank,patientMatchesBlock,safeDisplayName,compactPatientCard,teamPatientCompactView,
   floatingAddView,teamChangeSummary,timedNotificationCandidates,timedReminderMessage,markAddedTimedReminders,notificationSettingsView,
-  externalHelperLabel,canUseExternalHelper
+  externalHelperLabel,canUseExternalHelper,activeEditor,requestBackgroundRender,authUserFromToken
 };
-setInterval(()=>{ if(!modal && document.querySelector('.timer')) render(true); },30000);
+setInterval(()=>{ if(document.querySelector('.timer')) requestBackgroundRender(true); },30000);
 setInterval(()=>{ if(!modal)checkTimedReminders(); },30000);
 setInterval(()=>{ if(!activeTeamShift()&&!modal&&cloud.session&&navigator.onLine&&!cloud.syncing) syncCloudState(); },20000);
 setInterval(()=>{ if(activeTeamShift()&&!modal&&navigator.onLine&&!cloud.syncing) syncSharedShift(); },TEAM_POLL_INTERVAL);
@@ -2974,14 +3032,17 @@ window.addEventListener('online',()=>{
   cloud.status=cloud.session?'pending':'local';
   cloud.message=cloud.session?'Сеть появилась, синхронизируем…':'';
   if(activeTeamShift())connectTeamRealtime();
-  if(cloud.session) syncCloudState(); else if(!modal&&(view==='settings'||view==='today')) render(true);
+  if(cloud.session) syncCloudState(); else if(view==='settings'||view==='today') requestBackgroundRender(true);
 });
 window.addEventListener('offline',()=>{
   disconnectTeamRealtime();
   cloud.status='offline';
   cloud.message=cloud.session?'Изменения сохраняются на устройстве':'';
-  if(!modal&&(view==='settings'||view==='today')) render(true);
+  if(view==='settings'||view==='today') requestBackgroundRender(true);
 });
+document.addEventListener?.('focusout',()=>setTimeout(()=>{
+  if(pendingBackgroundRender&&!modal&&!activeEditor())requestBackgroundRender(true);
+},0));
 document.addEventListener?.('visibilitychange',()=>{
   if(!document.hidden){
     if(activeTeamShift()&&navigator.onLine){connectTeamRealtime();syncSharedShift();}

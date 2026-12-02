@@ -545,7 +545,7 @@ const step = (title, state='waiting', type='other') => ({ id:title, title, state
 
 {
   const sw = fs.readFileSync(path.join(__dirname,'..','dist','sw.js'),'utf8');
-  assert.ok(sw.includes("medflow-shell-v64"));
+  assert.ok(sw.includes("medflow-shell-v65"));
   assert.ok(sw.includes("'./index.html', './styles.css', './app.js'"));
   assert.ok(sw.includes("'./icons/house.svg'"));
   assert.ok(sw.includes("'./icons/stethoscope.svg'"));
@@ -601,10 +601,12 @@ const step = (title, state='waiting', type='other') => ({ id:title, title, state
   assert.ok(source.includes('RETRY_DELAYS = [5000, 15000, 30000]'));
   assert.ok(source.includes("modal={type:'sync-conflict'"));
   assert.ok(source.includes('data-action="sync-conflict-merge"'));
-  assert.ok(source.includes("finally {appHydrating=false;cloud.syncing=false;if(!modal)render(true);}"));
+  assert.ok(source.includes("finally {if(initial)teamHydrating=false;appHydrating=false;cloud.syncing=false;requestBackgroundRender(true);}"));
   assert.ok(source.includes('data-action="export-backup"'));
   assert.ok(source.includes('data-action="import-backup"'));
   assert.ok(source.includes('/auth/v1/recover'));
+  assert.ok(source.includes('body:JSON.stringify({email,redirect_to:redirectTo})'));
+  assert.ok(source.includes("modal={type:'password-update',error:''};render();"));
   assert.ok(source.includes("cloudRequest('/auth/v1/user'"));
   assert.ok(source.includes('data-route-type'));
   assert.ok(source.includes('data-route-operation-block'));
@@ -653,6 +655,10 @@ const step = (title, state='waiting', type='other') => ({ id:title, title, state
   assert.ok(source.includes('data-card-details'));
   assert.ok(source.includes('data-block-filter'));
   assert.ok(source.includes('connectTeamRealtime()'));
+  assert.ok(source.includes('queueSharedShiftPull()'));
+  assert.ok(source.includes('teamHydrating||!team.remoteVersion'));
+  assert.ok(source.includes('personalContextValid()'));
+  assert.ok(source.includes('requestBackgroundRender(true)'));
   assert.ok(source.includes("notificationPermission()!=='granted'"));
   assert.ok(source.includes('data-action="edit-patient-field"'));
   assert.ok(source.includes('data-edit-field="department"'));
@@ -713,6 +719,24 @@ const step = (title, state='waiting', type='other') => ({ id:title, title, state
   assert.equal(summary.message,'Срочное поручение — открой «Новое»');
   assert.equal(summary.important,true);
   assert.equal(summary.target,'inbox');
+}
+
+{
+  const before=appRoot.innerHTML;
+  sandbox.document.activeElement={matches:selector=>selector.includes('input')};
+  assert.equal(api.activeEditor(),true);
+  assert.equal(api.requestBackgroundRender(true),false);
+  assert.equal(appRoot.innerHTML,before,'background updates must not replace the DOM while typing');
+  sandbox.document.activeElement=null;
+  assert.equal(api.requestBackgroundRender(true),true);
+}
+
+{
+  sandbox.atob=value=>Buffer.from(value,'base64').toString('utf8');
+  const claims=Buffer.from(JSON.stringify({sub:'recovery-user',email:'recover@example.test'})).toString('base64url');
+  const user=api.authUserFromToken(`header.${claims}.signature`);
+  assert.equal(user.id,'recovery-user');
+  assert.equal(user.email,'recover@example.test');
 }
 
 {
@@ -987,6 +1011,26 @@ async function testExplicitTeamSelection() {
       await pending;
       assert.equal(workMode(),'solo');
       assert.equal(JSON.stringify(state),personalState);
+
+      // A newly joined device must hydrate from the owner's shared payload
+      // before it is allowed to write anything to that shift.
+      state=normalizeState({...state,departments:[{id:'local-only',label:'Локальное'}],patients:[]});
+      localUpdatedAt=Date.now();
+      const ownerPayload=normalizeState({...state,departments:[{id:'owner-department',label:'Отделение владельца'}],patients:[{id:'owner-patient',surname:'Тест',room:'1',steps:[],events:[]}]});
+      let sharedWrites=0;
+      cloudRequest=async(path,options={})=>{
+        if(path.includes('medflow_join_shift'))return 'safe-shift';
+        if(path.includes('medflow_shift_members'))return [{shift_id:'safe-shift',user_id:user.id,role:'orderly',display_name:'Test'}];
+        if(path.includes('medflow_shifts?'))return [{id:'safe-shift',title:'Safe',payload:ownerPayload,updated_at:now,closed_at:null}];
+        if(path.includes('medflow_update_shift')){sharedWrites+=1;return {ok:true,updated_at:now};}
+        throw Error('Unexpected request: '+path);
+      };
+      cloud.syncing=false;
+      await joinTeamShift('safe-code','Test');
+      assert.equal(state.departments[0].id,'owner-department');
+      assert.equal(state.patients[0].id,'owner-patient');
+      assert.equal(sharedWrites,0,'joining must not upload the new member local state');
+      assert.equal(team.remoteVersion,now);
     })()
   `,sandbox);
 }
