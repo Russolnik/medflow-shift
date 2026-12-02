@@ -267,10 +267,10 @@ function notificationDayKey(now=Date.now()) {
 function reminderKey(patient,step,lead,now=Date.now()) {
   return `${team.shiftId||'solo'}:${notificationDayKey(now)}:${patient.id}:${step.id}:${step.time}:${lead}`;
 }
-function timedNotificationCandidates(source=state,now=Date.now()) {
+function timedNotificationCandidates(source=state,now=Date.now(),includeIncoming=activeTeamShift()) {
   const selected=uiState.notificationLeadTimes||[];
   if(!selected.length)return [];
-  const patients=[...(source.patients||[]),...(source.incoming||[]).filter(item=>item.inboxStatus==='pending')];
+  const patients=[...(source.patients||[]),...(includeIncoming?(source.incoming||[]).filter(item=>item.inboxStatus==='pending'):[])];
   const candidates=[];
   for(const patient of patients) for(const step of patient.steps||[]) {
     if(isTerminalStep(step)||!/^([01]\d|2[0-3]):[0-5]\d$/.test(String(step.time||'')))continue;
@@ -381,6 +381,33 @@ function disconnectTeamRealtime() {
   teamLiveSocket=null;
   team.liveStatus='off';
 }
+function stripTeamOnlyState(target) {
+  if(!target||typeof target!=='object')return target;
+  target.incoming=[];
+  for(const patient of target.patients||[]) {
+    patient.assignedTo='';
+    patient.assignedToName='';
+  }
+  target.settings ||= {};
+  target.settings.workMode='solo';
+  return target;
+}
+function clearTeamRuntimeState() {
+  stripTeamOnlyState(state);
+  if(view==='inbox')view='today';
+  if(teamNoticeTimer)clearTimeout(teamNoticeTimer);
+  if(teamRemoteSyncTimer)clearTimeout(teamRemoteSyncTimer);
+  teamNoticeTimer=null;teamRemoteSyncTimer=null;
+  teamNotice=null;teamNoticeImportant=false;teamNoticeTarget='';
+  teamPendingRemote=false;teamIgnoreRealtimeUntil=0;
+  lastTeamNoticeKey='';lastTeamNoticeAt=0;
+  return state;
+}
+function exitTeamModeLocal() {
+  storeTeamSession({shiftId:'',accountId:'',title:'',role:'',displayName:'',remoteVersion:'',lastLocalAt:0,lastSyncedAt:0,members:[],pendingReleases:[],invite:null});
+  disconnectTeamRealtime();
+  return clearTeamRuntimeState();
+}
 function connectTeamRealtime() {
   if(!('WebSocket' in globalThis)||!activeTeamShift()||!navigator.onLine||teamLiveSocket?.readyState===WebSocket.OPEN||teamLiveSocket?.readyState===WebSocket.CONNECTING)return;
   disconnectTeamRealtime();
@@ -433,6 +460,7 @@ function load() {
   catch { return normalizeState(clone(seed)); }
 }
 function save() {
+  if(!activeTeamShift())stripTeamOnlyState(state);
   state.settings.workMode=activeTeamShift()?'team':'solo';
   localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
   localUpdatedAt = Date.now();
@@ -552,9 +580,8 @@ async function leaveTeamShift() {
   if(!activeTeamShift()) return;
   if(teamRole()==='owner') await cloudRequest(`/rest/v1/medflow_shifts?id=eq.${encodeURIComponent(team.shiftId)}`,{method:'DELETE'});
   else await cloudRequest(`/rest/v1/medflow_shift_members?shift_id=eq.${encodeURIComponent(team.shiftId)}&user_id=eq.${encodeURIComponent(cloud.session.user.id)}`,{method:'DELETE'});
-  storeTeamSession({shiftId:'',accountId:'',title:'',role:'',displayName:'',remoteVersion:'',lastLocalAt:0,lastSyncedAt:0,members:[],pendingReleases:[],invite:null});
-  disconnectTeamRealtime();
-  state.settings.workMode='solo'; save();
+  exitTeamModeLocal();
+  save();
 }
 async function pushSharedShift(expectedVersion=team.remoteVersion) {
   if(!activeTeamShift()||!navigator.onLine||!canEditTeam()||teamHydrating||!team.remoteVersion) return false;
@@ -580,7 +607,13 @@ async function syncSharedShift({preferRemote=false,initial=false}={}) {
     if(!sameTeamSelection(shiftId,accountId))return;
     const rows=await cloudRequest(`/rest/v1/medflow_shifts?select=id,title,payload,updated_at,closed_at&id=eq.${encodeURIComponent(shiftId)}&limit=1`);
     if(!sameTeamSelection(shiftId,accountId))return;
-    const remote=rows?.[0]; if(!remote||remote.closed_at) throw new Error('Общая смена закрыта или доступ отозван');
+    const remote=rows?.[0];
+    if(!remote||remote.closed_at) {
+      exitTeamModeLocal();
+      save();
+      cloud.status='synced';cloud.message='Общая смена закрыта. Продолжаем в личной смене';
+      return false;
+    }
     const remoteChanged=Boolean(team.remoteVersion&&remote.updated_at!==team.remoteVersion);
     const localBeforeSync=state;
     const changeSummary=remoteChanged?teamChangeSummary(localBeforeSync,remote.payload):null;
@@ -629,7 +662,7 @@ async function pushCloudState() {
   const ready = await ensureCloudSession();
   if (!ready) return false;
   const at = localUpdatedAt || Date.now();
-  const payload={...state,settings:{...state.settings,workMode:'solo'}};
+  const payload=stripTeamOnlyState(normalizeState(clone(state)));
   const rows=await cloudRequest('/rest/v1/medflow_states?on_conflict=user_id&select=client_updated_at,updated_at', {
     method:'POST',
     headers:{ Prefer:'resolution=merge-duplicates,return=representation' },
@@ -645,8 +678,7 @@ async function pushCloudState() {
   return true;
 }
 function applyRemoteState(remote, message='Данные загружены из облака') {
-  state=normalizeState(clone(remote.payload));
-  state.settings.workMode='solo';
+  state=stripTeamOnlyState(normalizeState(clone(remote.payload)));
   localStorage.setItem(STORAGE_KEY,JSON.stringify(state));
   localUpdatedAt=new Date(remote.client_updated_at||remote.updated_at).getTime()||Date.now();
   localStorage.setItem(SYNC_META_KEY,String(localUpdatedAt));
@@ -1545,12 +1577,14 @@ function todayView(active, completed) {
 }
 
 function pendingIncoming() {
+  if(!activeTeamShift())return [];
   return (state.incoming||[]).filter(patient=>(patient.inboxStatus||'pending')==='pending').sort((a,b)=>{
     const urgentA=Boolean(currentStep(a)?.urgent), urgentB=Boolean(currentStep(b)?.urgent);
     return Number(urgentB)-Number(urgentA)||(Number(a.inboxCreatedAt)||0)-(Number(b.inboxCreatedAt)||0);
   });
 }
 function rejectedIncoming() {
+  if(!activeTeamShift())return [];
   return (state.incoming||[]).filter(patient=>patient.inboxStatus==='rejected').sort((a,b)=>(Number(b.inboxResolvedAt)||0)-(Number(a.inboxResolvedAt)||0));
 }
 function incomingCard(patient) {
@@ -2392,7 +2426,7 @@ function assignPatient(patient,userId=cloud.session?.user?.id) {
 }
 async function claimPatientForWork(patient) {
   const actor=currentActor(), ownId=cloud.session?.user?.id||actor.id;
-  if(!activeTeamShift()) { assignPatient(patient,ownId); return {ok:true,newClaim:!patient.assignedTo}; }
+  if(!activeTeamShift()) return {ok:true,newClaim:true};
   if(patient.assignedTo&&patient.assignedTo!==ownId) return {ok:false,user_id:patient.assignedTo,display_name:actorName(patient.assignedTo,patient.assignedToName)};
   const alreadyMine=patient.assignedTo===ownId;
   const claim=await teamRpc('medflow_claim_patient',{target_shift:team.shiftId,target_patient:patient.id});
@@ -2678,9 +2712,8 @@ async function handleAction(action, el, e) {
   }
   if (action==='sync-conflict-local' || action==='sync-conflict-merge') {
     const conflict=modal;
-    if(action==='sync-conflict-merge') state=mergeStates(conflict.localState,conflict.remoteState);
-    else state=normalizeState(clone(conflict.localState));
-    state.settings.workMode='solo';
+    if(action==='sync-conflict-merge') state=stripTeamOnlyState(mergeStates(conflict.localState,conflict.remoteState));
+    else state=stripTeamOnlyState(normalizeState(clone(conflict.localState)));
     localStorage.setItem(STORAGE_KEY,JSON.stringify(state)); localUpdatedAt=Date.now(); localStorage.setItem(SYNC_META_KEY,String(localUpdatedAt));
     storeSyncMeta({lastRemoteVersion:conflict.remoteVersion}); modal=null; cloud.status='pending'; render();
     try { await pushCloudState(); } catch(error) { cloud.status='error'; cloud.message=error.message||'Не удалось сохранить выбранную версию'; scheduleCloudRetry(); }
@@ -3022,7 +3055,8 @@ globalThis.__MEDFLOW_TEST__={
   normalizeTimeInput,formatTimeTyping,validateTimeInput,stepTimeLabel,patientCareFlags,directionPatientStatus,directionRegistryGroup,moreNavButton,workMode,entryTargetChoice,
   operationBlockRank,compareOperationBlocks,patientDestinationKey,compareDestinations,departmentSortRank,patientMatchesBlock,safeDisplayName,compactPatientCard,teamPatientCompactView,
   floatingAddView,teamChangeSummary,timedNotificationCandidates,timedReminderMessage,markAddedTimedReminders,notificationSettingsView,
-  externalHelperLabel,canUseExternalHelper,activeEditor,requestBackgroundRender,authUserFromToken
+  externalHelperLabel,canUseExternalHelper,activeEditor,requestBackgroundRender,authUserFromToken,
+  pendingIncoming,rejectedIncoming,stripTeamOnlyState,clearTeamRuntimeState,exitTeamModeLocal
 };
 setInterval(()=>{ if(document.querySelector('.timer')) requestBackgroundRender(true); },30000);
 setInterval(()=>{ if(!modal)checkTimedReminders(); },30000);

@@ -545,7 +545,7 @@ const step = (title, state='waiting', type='other') => ({ id:title, title, state
 
 {
   const sw = fs.readFileSync(path.join(__dirname,'..','dist','sw.js'),'utf8');
-  assert.ok(sw.includes("medflow-shell-v65"));
+  assert.ok(sw.includes("medflow-shell-v66"));
   assert.ok(sw.includes("'./index.html', './styles.css', './app.js'"));
   assert.ok(sw.includes("'./icons/house.svg'"));
   assert.ok(sw.includes("'./icons/stethoscope.svg'"));
@@ -710,6 +710,18 @@ const step = (title, state='waiting', type='other') => ({ id:title, title, state
   const remote={patients:[{id:'same',updatedAt:600,updatedBy:'owner'}],incoming:[]};
   assert.deepEqual([...api.concurrentPatientChanges(local,remote,400)],['same']);
   assert.equal(api.concurrentPatientChanges(local,remote,550).length,0);
+}
+
+{
+  const personal=api.stripTeamOnlyState({
+    settings:{workMode:'team'},
+    incoming:[{id:'team-incoming'}],
+    patients:[{id:'assigned',assignedTo:'worker',assignedToName:'Сотрудник'}]
+  });
+  assert.equal(personal.settings.workMode,'solo');
+  assert.equal(personal.incoming.length,0);
+  assert.equal(personal.patients[0].assignedTo,'');
+  assert.equal(personal.patients[0].assignedToName,'');
 }
 
 {
@@ -967,9 +979,20 @@ async function testExplicitTeamSelection() {
       assert.equal(state.settings.workMode,'solo');
       assert.equal(workMode(),'solo');
 
+      // Stale shared inbox data must be inert while the user is in solo mode.
+      state.incoming=[{id:'stale-incoming',surname:'Старое поручение',inboxStatus:'pending',steps:[{id:'stale-step',title:'КТ',type:'ct',state:'active'}],events:[]}];
+      state.patients=[{id:'assigned-before-leave',surname:'Назначенный',assignedTo:'worker-a',assignedToName:'Анна',steps:[],events:[]}];
+      assert.equal(pendingIncoming().length,0);
+      assert.equal(rejectedIncoming().length,0);
+      render();
+      assert.equal(document.getElementById('app').innerHTML.includes('inbox-banner'),false);
+
       syncSharedShift=async()=>{};
       await createTeamShift('Test','Test');
       assert.equal(workMode(),'team');
+      assert.equal(pendingIncoming().length,1);
+      render();
+      assert.equal(document.getElementById('app').innerHTML.includes('inbox-banner'),true);
       assert.equal(team.shiftId,'new-shift');
       assert.equal(JSON.parse(localStorage.getItem(TEAM_STORAGE_KEY)).accountId,user.id);
       team=loadTeamSession();
@@ -980,6 +1003,11 @@ async function testExplicitTeamSelection() {
       const before=requests.length;
       assert.equal(workMode(),'solo');
       assert.equal(localStorage.getItem(TEAM_STORAGE_KEY),null);
+      assert.equal(state.incoming.length,0,'leaving must clear team-only incoming tasks');
+      assert.equal(state.patients[0].assignedTo,'','leaving must release stale team ownership');
+      assert.equal(state.patients[0].assignedToName,'');
+      render();
+      assert.equal(document.getElementById('app').innerHTML.includes('inbox-banner'),false);
       assert.equal(await restoreSelectedTeamShift(),false);
       assert.equal(requests.length,before,'leaving must not rediscover another membership');
 
@@ -1031,6 +1059,18 @@ async function testExplicitTeamSelection() {
       assert.equal(state.patients[0].id,'owner-patient');
       assert.equal(sharedWrites,0,'joining must not upload the new member local state');
       assert.equal(team.remoteVersion,now);
+
+      // If the owner closes the shift, members must leave team mode without
+      // keeping its inbox or assignments in the personal interface.
+      state.incoming=[{id:'closed-incoming',surname:'Закрыто',inboxStatus:'pending',steps:[],events:[]}];
+      state.patients[0].assignedTo='owner';state.patients[0].assignedToName='Владелец';
+      cloudRequest=async(path)=>path.includes('medflow_shifts?')?[]:[];
+      cloud.syncing=false;
+      await syncSharedShift({preferRemote:true});
+      assert.equal(workMode(),'solo');
+      assert.equal(state.incoming.length,0);
+      assert.equal(state.patients[0].assignedTo,'');
+      assert.equal(localStorage.getItem(TEAM_STORAGE_KEY),null);
     })()
   `,sandbox);
 }
