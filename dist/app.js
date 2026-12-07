@@ -1487,6 +1487,9 @@ function render(preservePosition=false) {
   if (view === 'inbox' && !activeTeamShift()) view = 'today';
   if (uiState.view !== view) storeUiState({view});
   captureModalDraft();
+  const disclosures = () => document.querySelectorAll('#app details');
+  const disclosureKey = panel => panel.dataset.shiftKey || panel.id || panel.className;
+  const expanded = new Map(Array.from(disclosures(), panel => [disclosureKey(panel), panel.open]));
   const position = preservePosition ? captureViewPosition() : null;
   const active = sortPatients(state.patients.filter(p => !isComplete(p)));
   const completed = sortPatients(state.patients.filter(isComplete));
@@ -1509,6 +1512,10 @@ function render(preservePosition=false) {
     ${modal ? modalView() : ''}
     <output id="live-incoming" role="status" hidden></output>
   `;
+  for (const panel of disclosures()) {
+    const key = disclosureKey(panel);
+    if (expanded.has(key)) panel.open = expanded.get(key);
+  }
   restoreModalDraft();
   bind();
   renderedModalKey=modalDraftKey();
@@ -1767,7 +1774,8 @@ function shiftCardView(shift, current=false) {
   const period = current
     ? `с ${fmtClock(shift.startedAt)}`
     : shift.startedAt && shift.closedAt ? `${fmtClock(shift.startedAt)}–${fmtClock(shift.closedAt)}` : shift.startedAt ? `с ${fmtClock(shift.startedAt)}` : shift.closedAt ? `до ${fmtClock(shift.closedAt)}` : 'время не записано';
-  return `<details class="shift-card ${current?'current':''}">
+  const shiftKey = current ? `current-${shift.startedAt}` : `archive-${shift.id || datedAt}`;
+  return `<details class="shift-card ${current?'current':''}" data-shift-key="${esc(shiftKey)}">
     <summary><div><b>${label}</b><span>${patients.length} пациентов · ${progress.tasks.handled}/${progress.tasks.total} задач обработано</span></div><div class="shift-period"><small>${period}</small><i class="toggle-chevron" aria-hidden="true"></i></div></summary>
     <div class="shift-details">${patients.map(patient=>historyPatientCard(patient,source)).join('') || '<div class="empty compact-empty">Пока нет завершённых, отменённых или перенесённых этапов</div>'}</div>
   </details>`;

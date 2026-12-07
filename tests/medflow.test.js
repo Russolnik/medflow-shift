@@ -545,7 +545,7 @@ const step = (title, state='waiting', type='other') => ({ id:title, title, state
 
 {
   const sw = fs.readFileSync(path.join(__dirname,'..','dist','sw.js'),'utf8');
-  assert.ok(sw.includes("medflow-shell-v68"));
+  assert.ok(sw.includes("medflow-shell-v69"));
   assert.ok(sw.includes("'./index.html', './styles.css', './app.js'"));
   assert.ok(sw.includes("'./icons/house.svg'"));
   assert.ok(sw.includes("'./icons/stethoscope.svg'"));
@@ -1086,6 +1086,17 @@ async function testExplicitTeamSelection() {
   `,sandbox);
 }
 sandbox.__teamAssert=assert;
+{
+  const original = sandbox.document.querySelectorAll;
+  const panel = (id, open) => ({dataset:{shiftKey:id}, open});
+  const before = [panel('current-1',true), panel('archive-2',false)];
+  const after = [panel('archive-3',false), panel('archive-2',true), panel('current-1',false)];
+  let reads = 0;
+  sandbox.document.querySelectorAll = selector => selector === '#app details' ? (++reads === 1 ? before : after) : original(selector);
+  api.requestBackgroundRender(true);
+  assert.deepEqual(after.map(p=>p.open),[false,false,true]);
+  sandbox.document.querySelectorAll = original;
+}
 testExplicitTeamSelection().then(()=>{
   console.log('MedFlow: все сценарии пройдены');
 }).catch(error=>{
