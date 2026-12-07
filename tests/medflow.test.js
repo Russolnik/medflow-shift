@@ -545,7 +545,7 @@ const step = (title, state='waiting', type='other') => ({ id:title, title, state
 
 {
   const sw = fs.readFileSync(path.join(__dirname,'..','dist','sw.js'),'utf8');
-  assert.ok(sw.includes("medflow-shell-v67"));
+  assert.ok(sw.includes("medflow-shell-v68"));
   assert.ok(sw.includes("'./index.html', './styles.css', './app.js'"));
   assert.ok(sw.includes("'./icons/house.svg'"));
   assert.ok(sw.includes("'./icons/stethoscope.svg'"));
@@ -813,6 +813,8 @@ const step = (title, state='waiting', type='other') => ({ id:title, title, state
   const angio={surname:'А',block:'angio',priority:'operation',steps:[step('Операция','active','operation')]};
   const ordinary={surname:'В',block:'',priority:'normal',steps:[step('ЭКГ','active','ecg')]};
   const sorted=api.sortPatients([angio,ordinary,op],'priority');
+  const rooms=['10','  ','2Б','2','2А'].map(room=>({...ordinary,room}));
+  assert.deepEqual(Array.from(api.sortPatients(rooms,'room'),p=>p.room),['2','2А','2Б','10','  ']);
   assert.equal(sorted[0],op);
   assert.equal(sorted[1],angio);
   const secondOp={surname:'Г',block:'op',priority:'operation',steps:[step('Операция','active','operation')]};

@@ -49,7 +49,8 @@ const CONTACT_ROLES = [
   { id: 'other', label: 'Другое' }
 ];
 
-const SORT_MODES = ['priority', 'destination', 'block', 'department', 'time-asc', 'time-desc'];
+const SORT_MODES = ['priority', 'destination', 'block', 'department', 'room', 'time-asc', 'time-desc'];
+const roomOrder = new Intl.Collator('ru', { numeric:true, sensitivity:'base' });
 const ADD_BUTTON_POSITIONS = ['floating', 'inline'];
 const APP_VIEWS = ['today', 'inbox', 'directions', 'contacts', 'history', 'settings'];
 const DOCUMENT_STATUSES = ['taken', 'not_required'];
@@ -1241,6 +1242,12 @@ function comparePatients(a, b, mode=state.settings.sortMode) {
   if (mode === 'department') {
     return departmentDifference || priorityDifference || destinationDifference || blockDifference || timeDifference || compareSurnames(a,b);
   }
+  if (mode === 'room') {
+    const first = String(a.room ?? '').trim();
+    const second = String(b.room ?? '').trim();
+    return Number(!first) - Number(!second) || roomOrder.compare(first,second) ||
+      departmentDifference || priorityDifference || timeDifference || compareSurnames(a,b);
+  }
   if (mode === 'destination') {
     return destinationDifference || priorityDifference || blockDifference || departmentDifference || timeDifference || compareSurnames(a,b);
   }
@@ -1256,6 +1263,7 @@ function sortControl(compact=false) {
     <option value="destination" ${state.settings.sortMode==='destination'?'selected':''}>${compact?'Направление':'По направлению'}</option>
     <option value="block" ${state.settings.sortMode==='block'?'selected':''}>${compact?'Оперблок':'По оперблоку'}</option>
     <option value="department" ${state.settings.sortMode==='department'?'selected':''}>${compact?'Отделение':'По отделению'}</option>
+    <option value="room" ${state.settings.sortMode==='room'?'selected':''}>${compact?'Палата ↑':'По палате ↑'}</option>
     <option value="time-asc" ${state.settings.sortMode==='time-asc'?'selected':''}>${compact?'Время ↑':'По времени: сначала ранние'}</option>
     <option value="time-desc" ${state.settings.sortMode==='time-desc'?'selected':''}>${compact?'Время ↓':'По времени: сначала поздние'}</option>
   </select></div>`;
