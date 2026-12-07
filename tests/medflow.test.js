@@ -545,7 +545,7 @@ const step = (title, state='waiting', type='other') => ({ id:title, title, state
 
 {
   const sw = fs.readFileSync(path.join(__dirname,'..','dist','sw.js'),'utf8');
-  assert.ok(sw.includes("medflow-shell-v66"));
+  assert.ok(sw.includes("medflow-shell-v67"));
   assert.ok(sw.includes("'./index.html', './styles.css', './app.js'"));
   assert.ok(sw.includes("'./icons/house.svg'"));
   assert.ok(sw.includes("'./icons/stethoscope.svg'"));
@@ -994,6 +994,15 @@ async function testExplicitTeamSelection() {
       render();
       assert.equal(document.getElementById('app').innerHTML.includes('inbox-banner'),true);
       assert.equal(team.shiftId,'new-shift');
+      const observed=[];
+      const originalNotice=showTeamNotice;
+      showTeamNotice=(...args)=>observed.push(args[4]);
+      const snapshot={incoming:['first','second'].map(id=>({id,inboxStatus:'pending',createdBy:'partner',steps:[]}))};
+      announceIncoming({incoming:[]},snapshot);
+      announceIncoming({incoming:[]},snapshot);
+      assert.equal(observed.length,2);
+      assert.equal(new Set(observed).size,2);
+      showTeamNotice=originalNotice;
       assert.equal(JSON.parse(localStorage.getItem(TEAM_STORAGE_KEY)).accountId,user.id);
       team=loadTeamSession();
       assert.equal(await restoreSelectedTeamShift(),true);

@@ -337,8 +337,21 @@ function teamChangeSummary(localState,remoteState) {
   if(assigned.length) return {message:'Вам передан пациент',important:true,target:'today'};
   return null;
 }
-function showTeamNotice(message='Общая смена обновлена', important=false, target='', allowSystem=true) {
-  const noticeKey=`${message}|${important?'1':'0'}|${target}`;
+function announceIncoming(previous, remote) {
+  const known=new Set((previous.incoming||[]).filter(p=>p.inboxStatus==='pending').map(p=>p.id));
+  for(const item of remote.incoming||[]) {
+    if(item.inboxStatus!=='pending'||known.has(item.id)||item.createdBy===cloud.session?.user?.id)continue;
+    const key=JSON.stringify([team.shiftId,cloud.session?.user?.id,item.id,item.inboxRestoredAt||item.inboxCreatedAt||0]);
+    if(notificationLog[key])continue;
+    notificationLog[key]=Date.now();
+    storeNotificationLog();
+    const notice=teamChangeSummary({incoming:[]},{incoming:[item]});
+    if(uiState.notificationLevel==='off'||(uiState.notificationLevel==='important'&&!notice.important))continue;
+    showTeamNotice(notice.message,notice.important,'inbox',true,key);
+  }
+}
+function showTeamNotice(message='Общая смена обновлена', important=false, target='', allowSystem=true, eventKey='') {
+  const noticeKey=eventKey||`${message}|${important?'1':'0'}|${target}`;
   if(noticeKey===lastTeamNoticeKey&&Date.now()-lastTeamNoticeAt<15000)return;
   lastTeamNoticeKey=noticeKey;
   lastTeamNoticeAt=Date.now();
@@ -346,9 +359,14 @@ function showTeamNotice(message='Общая смена обновлена', impo
   teamNoticeImportant=important;
   teamNoticeTarget=target;
   if(teamNoticeTimer) clearTimeout(teamNoticeTimer);
-  teamNoticeTimer=setTimeout(()=>{teamNotice=null;teamNoticeImportant=false;teamNoticeTarget='';teamNoticeTimer=null;requestBackgroundRender(true);},5000);
+  teamNoticeTimer=setTimeout(()=>{
+    teamNotice=null;teamNoticeImportant=false;teamNoticeTarget='';teamNoticeTimer=null;
+    const status=document.getElementById('live-incoming');
+    if(status)status.hidden=true;
+    requestBackgroundRender(true);
+  },5000);
   const level=uiState.notificationLevel;
-  if(allowSystem&&document.hidden&&level!=='off'&&(level==='all'||important)) showSystemNotification(message);
+  if(allowSystem&&document.hidden&&level!=='off'&&(level==='all'||important)) showSystemNotification(message,eventKey||'team-update');
 }
 function activeEditor() {
   const element=document.activeElement;
@@ -443,6 +461,20 @@ function connectTeamRealtime() {
     if(!['postgres_changes','UPDATE'].includes(message?.event))return;
     const record=message?.payload?.data?.record||message?.payload?.record;
     if(record?.id&&record.id!==team.shiftId)return;
+    if(socket===teamLiveSocket&&activeTeamShift()&&record?.id===team.shiftId&&team.remoteVersion&&Array.isArray(record.payload?.incoming)&&(modal||activeEditor())) {
+      announceIncoming(state,record.payload);
+      const count=record.payload.incoming.filter(item=>item.inboxStatus==='pending').length;
+      const tab=document.querySelector('.nav-btn[data-view="inbox"]');
+      if(tab) {
+        let badge=tab.querySelector('.nav-count');
+        if(count&&!badge){badge=document.createElement('i');badge.className='nav-count';tab.append(badge);}
+        if(badge){if(count)badge.textContent=String(count);else badge.remove();}
+      }
+      if(teamNoticeTarget==='inbox') {
+        const status=document.getElementById('live-incoming');
+        if(status){status.textContent=teamNotice;status.hidden=false;}
+      }
+    }
     if(Date.now()<teamIgnoreRealtimeUntil)return;
     queueSharedShiftPull();
   };
@@ -647,7 +679,8 @@ async function syncSharedShift({preferRemote=false,initial=false}={}) {
     }
     if(changeSummary) {
       markAddedTimedReminders(localBeforeSync,remote.payload);
-      showTeamNotice(changeSummary.message,changeSummary.important,changeSummary.target);
+      if(changeSummary.target==='inbox')announceIncoming(localBeforeSync,remote.payload);
+      else showTeamNotice(changeSummary.message,changeSummary.important,changeSummary.target);
     }
     teamPendingRemote=false;
     await fetchTeamMembers(); clearCloudRetry();
@@ -1466,6 +1499,7 @@ function render(preservePosition=false) {
     ${undoView()}
     ${teamNoticeView()}
     ${modal ? modalView() : ''}
+    <output id="live-incoming" role="status" hidden></output>
   `;
   restoreModalDraft();
   bind();

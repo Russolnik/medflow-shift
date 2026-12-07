@@ -865,3 +865,4 @@ h1 { font-size:22px; letter-spacing:-.03em; }
   .v58-shell .compact-head .badges { max-width:none; justify-content:flex-start; }
   .v58-shell .compact-body { grid-template-columns:minmax(0,1fr) 104px; }
 }
+#live-incoming:not([hidden]) { position:fixed; z-index:100; top:max(8px,env(safe-area-inset-top)); left:50%; transform:translateX(-50%); width:max-content; max-width:90vw; padding:8px 14px; border-radius:12px; color:#def1eb; background:#192626; font-size:13px; pointer-events:none; }
