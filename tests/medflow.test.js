@@ -440,6 +440,8 @@ const step = (title, state='waiting', type='other') => ({ id:title, title, state
   assert.ok(shiftHtml.includes('Иванов'));
   assert.ok(shiftHtml.includes('КТ'));
   assert.ok(shiftHtml.includes('1 пациентов'));
+  const archived=api.shiftCardView({id:'archive',startedAt:1000,closedAt:61000,patients:[{id:'person',surname:'Тест',steps:[step('УЗИ','waiting')],events:[{at:2000,text:'Передано напарнику',byName:'Михаил'}]}]});
+  assert.ok(archived.includes('УЗИ') && archived.includes('Ожидает') && archived.includes('Михаил') && archived.includes('Передано напарнику'));
 }
 
 {
@@ -549,7 +551,7 @@ const step = (title, state='waiting', type='other') => ({ id:title, title, state
 
 {
   const sw = fs.readFileSync(path.join(__dirname,'..','dist','sw.js'),'utf8');
-  assert.ok(sw.includes("medflow-shell-v72"));
+  assert.ok(sw.includes("medflow-shell-v73"));
   assert.ok(sw.includes("'./index.html', './styles.css', './app.js'"));
   assert.ok(sw.includes("'./icons/house.svg'"));
   assert.ok(sw.includes("'./icons/stethoscope.svg'"));

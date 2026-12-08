@@ -1714,24 +1714,27 @@ function directionsView() {
   const statusFor=patient=>direction==='all'?(patient.steps.some(step=>['in_progress','in_or','pickup'].includes(step.state))?'working':patient.steps.some(step=>!isTerminalStep(step))?'waiting':'handled'):directionPatientStatus(patient,direction);
   const working=sortPatients(patients.filter(patient=>statusFor(patient)==='working'));
   const waiting=sortPatients(patients.filter(patient=>statusFor(patient)==='waiting'));
-  const handled=sortPatients(patients.filter(patient=>statusFor(patient)==='handled'));
+  const finished=patients.flatMap(patient=>patient.steps.filter(step=>stepMatchesDirection(step,direction)&&step.state==='done').map(step=>({patient,step})));
+  const stopped=patients.flatMap(patient=>patient.steps.filter(step=>stepMatchesDirection(step,direction)&&isStoppedStep(step)).map(step=>({patient,step})));
+  const outcomeRows=records=>records.map(({patient,step})=>`<div class="history-step"><b>${esc(patient.surname)} · п.${esc(patient.room||'?')}</b><p>${esc(step.title||typeLabel(step.type))} · ${step.state==='postponed'?'Перенесено':step.state==='cancelled'?'Отменено':'Выполнено'}${step.finishedAt?' · '+fmtClock(step.finishedAt):''}</p><button class="secondary-btn" data-action="details" data-patient="${esc(patient.id)}">Карточка</button></div>`).join('');
   const visibleSteps=state.patients.filter(p=>patientMatchesDepartment(p)&&patientMatchesBlock(p)&&patientMatchesSearch(p)).flatMap(p=>p.steps);
   const countFor=id=>{
     const steps=visibleSteps.filter(step=>stepMatchesDirection(step,id));
-    return `${steps.filter(step=>step.state==='done').length}/${steps.length}`;
+    return steps.filter(step=>!isTerminalStep(step)).length;
   };
   return `
     ${activeSearchView()}
-    <div class="section-head directions-head"><div><h2>По направлениям</h2><span>Выполнено / всего этапов</span></div><button class="secondary-btn manage-directions-btn" data-action="manage-directions">Настроить</button></div>
+    <div class="section-head directions-head"><div><h2>По направлениям</h2><span>Осталось процедур</span></div><button class="secondary-btn manage-directions-btn" data-action="manage-directions">Настроить</button></div>
     <div class="direction-filters filters" role="tablist" aria-label="Направления">${dirs.map(item=>`<button class="chip ${direction===item.id?'active':''}" data-direction="${esc(item.id)}" role="tab" aria-selected="${direction===item.id}"><span>${esc(item.label)}</span><b>${countFor(item.id)}</b></button>`).join('')}</div>
     ${departmentFiltersView(true)}
     ${working.length?`<div class="section-head status-section working"><h2>В работе</h2><span>${working.length}</span></div><div class="patient-list">${working.map(compactPatientCard).join('')}</div>`:''}
     <div class="section-head status-section waiting"><h2>Ожидают</h2><span>${waiting.length}</span></div>
     <div class="patient-list">${waiting.map(compactPatientCard).join('')||'<div class="empty compact-empty">Никого не ожидает</div>'}</div>
     <details id="handled-direction-${esc(direction)}" class="rejected-incoming">
-      <summary><span>Сделано</span><strong>${handled.length}</strong><i class="toggle-chevron" aria-hidden="true"></i></summary>
-      <div class="patient-list">${handled.map(compactPatientCard).join('')||'<div class="empty compact-empty">Пока ничего</div>'}</div>
+      <summary><span>Сделано</span><strong>${finished.length}</strong><i class="toggle-chevron" aria-hidden="true"></i></summary>
+      <div class="patient-list">${outcomeRows(finished)||'<div class="empty compact-empty">Пока ничего</div>'}</div>
     </details>
+    ${stopped.length?`<details id="stopped-direction-${esc(direction)}" class="rejected-incoming"><summary>Отменено и перенесено <strong>${stopped.length}</strong></summary>${outcomeRows(stopped)}</details>`:''}
   `;
 }
 
@@ -1772,8 +1775,8 @@ function contactCard(contact) {
   return `<article class="contact-card"><div class="contact-copy"><div class="contact-name">${esc(contact.name)}</div><div class="contact-meta"><span>${esc(contactRoleLabel(contact.role))}</span><span>${esc(departmentLabel(contact.departmentId))}${contact.departmentId===ownDepartmentId()?' · наше':''}</span>${contact.phone?`<span>${esc(contact.phone)}</span>`:''}</div>${contact.note?`<p>${esc(contact.note)}</p>`:''}</div><div class="contact-actions">${href?`<a class="call-btn" href="${esc(href)}" aria-label="Позвонить ${esc(contact.name)}">☎</a>`:''}<button class="secondary-btn contact-edit-btn" data-action="contact-edit" data-contact="${esc(contact.id)}" aria-label="Редактировать ${esc(contact.name)}">✎</button></div></article>`;
 }
 
-function historyStepView(step, patient={id:'',steps:[]}, source='current') {
-  const facts = stepHistoryFacts(step);
+function historyStepView(step, patient={id:'',steps:[]}, source='current',at=Date.now()) {
+  const facts = stepHistoryFacts(step,at);
   const stopped = isStoppedStep(step);
   const status = step.state === 'done' ? 'Готово' : step.state === 'cancelled' ? 'Отменено' : step.state === 'postponed' ? 'Перенесено' : ['in_progress','in_or','pickup'].includes(step.state) ? 'В работе' : 'Ожидает';
   const timeline = [];
@@ -1802,7 +1805,7 @@ function historyStepView(step, patient={id:'',steps:[]}, source='current') {
     <div class="history-step-head"><b>${esc(facts.title)}</b><span>${status}</span></div>
     <p>${timeline.map(esc).join(' · ')}</p>
     <small>Перед выходом: ${esc(facts.startDocuments)} · при завершении: ${esc(facts.finishDocuments)}</small>
-    <button class="history-restore-btn" data-action="restore-step" data-patient="${esc(patient.id)}" data-step="${esc(step.id)}" data-source="${esc(source)}">${currentStep(patient)?'Добавить повторно':'Вернуть в очередь'}</button>
+    ${isHistoryStep(step)?`<button class="history-restore-btn" data-action="restore-step" data-patient="${esc(patient.id)}" data-step="${esc(step.id)}" data-source="${esc(source)}">${currentStep(patient)?'Добавить повторно':'Вернуть в очередь'}</button>`:''}
   </div>`;
 }
 
@@ -1817,8 +1820,8 @@ function historyPatientCard(patient, source='current') {
 }
 
 function shiftCardView(shift, current=false) {
-  const patients = (Array.isArray(shift.patients) ? shift.patients : []).filter(patient=>patient.steps.some(isHistoryStep));
-  const progress = shiftProgress(patients.map(patient=>({...patient,steps:patient.steps.filter(isHistoryStep)})));
+  const patients = (shift.patients||[]).filter(patient=>!current||patient.steps.some(isHistoryStep));
+  const progress = shiftProgress(current?patients.map(patient=>({...patient,steps:patient.steps.filter(isHistoryStep)})):patients);
   const source = current ? 'current' : shift.id;
   const datedAt = validTimestamp(shift.closedAt) || validTimestamp(shift.startedAt);
   const label = current ? 'Текущая смена' : datedAt ? new Date(datedAt).toLocaleDateString('ru-RU') : 'Дата не записана';
@@ -1828,8 +1831,19 @@ function shiftCardView(shift, current=false) {
   const shiftKey = current ? `current-${shift.startedAt}` : `archive-${shift.id || datedAt}`;
   return `<details class="shift-card ${current?'current':''}" data-shift-key="${esc(shiftKey)}">
     <summary><div><b>${label}</b><span>${patients.length} пациентов · ${progress.tasks.handled}/${progress.tasks.total} задач обработано</span></div><div class="shift-period"><small>${period}</small><i class="toggle-chevron" aria-hidden="true"></i></div></summary>
-    <div class="shift-details">${patients.map(patient=>historyPatientCard(patient,source)).join('') || '<div class="empty compact-empty">Пока нет завершённых, отменённых или перенесённых этапов</div>'}</div>
+    <div class="shift-details">${patients.map((patient,index)=>current?historyPatientCard(patient,source):archivedRoute(patient,shiftKey,index,source,shift.closedAt)).join('') || '<div class="empty compact-empty">Нет записей</div>'}</div>
   </details>`;
+}
+
+function archivedRoute(patient,shiftKey,index,source,closedAt) {
+  const events=patient.events||[];
+  const route=patient.steps.map(s=>s.title||typeLabel(s.type)).join(' → ');
+  return `<details class="shift-card" data-shift-key="${esc(JSON.stringify([shiftKey,patient.id||index]))}">
+    <summary><div><b>${esc(patient.surname)} · п.${esc(patient.room||'?')}</b><span>${esc(route||'Маршрут не записан')}</span></div><i class="toggle-chevron" aria-hidden="true"></i></summary>
+    <div class="shift-details"><p>${[patient.transport,blockLabel(patient.block),patient.doctorName].filter(Boolean).map(esc).join(' · ')}</p>
+    ${patient.steps.map(s=>historyStepView(s,patient,source,closedAt||s.finishedAt||s.startedAt||0)).join('')}
+    <h3>Действия сотрудников</h3>${events.map(e=>`<div class="history-step"><b>${e.at?fmtClock(e.at):'Время не записано'} · ${esc(e.byName||'Имя не записано')}</b><p>${esc(e.text||'')}</p></div>`).join('')||'<p>В этой карточке нет записанных действий.</p>'}
+    </div></details>`;
 }
 
 function historyView() {
