@@ -1723,8 +1723,10 @@ function directionsView() {
     ${working.length?`<div class="section-head status-section working"><h2>В работе</h2><span>${working.length}</span></div><div class="patient-list">${working.map(compactPatientCard).join('')}</div>`:''}
     <div class="section-head status-section waiting"><h2>Ожидают</h2><span>${waiting.length}</span></div>
     <div class="patient-list">${waiting.map(compactPatientCard).join('')||'<div class="empty compact-empty">Никого не ожидает</div>'}</div>
-    <div class="section-head status-section handled"><h2>Обработано сегодня</h2><span>${handled.length}</span></div>
-    <div class="patient-list">${handled.map(compactPatientCard).join('')||'<div class="empty compact-empty">Пока ничего</div>'}</div>
+    <details id="handled-direction-${esc(direction)}" class="rejected-incoming">
+      <summary><span>Сделано</span><strong>${handled.length}</strong><i class="toggle-chevron" aria-hidden="true"></i></summary>
+      <div class="patient-list">${handled.map(compactPatientCard).join('')||'<div class="empty compact-empty">Пока ничего</div>'}</div>
+    </details>
   `;
 }
 

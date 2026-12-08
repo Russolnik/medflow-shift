@@ -1,4 +1,4 @@
-const CACHE = 'medflow-shell-v70';
+const CACHE = 'medflow-shell-v71';
 const SHELL = [
   './index.html', './styles.css', './app.js', './manifest.webmanifest', './icon.svg',
   './icons/house.svg', './icons/inbox.svg', './icons/route.svg', './icons/ellipsis.svg',
