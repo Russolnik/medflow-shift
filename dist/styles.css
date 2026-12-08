@@ -866,3 +866,12 @@ h1 { font-size:22px; letter-spacing:-.03em; }
   .v58-shell .compact-body { grid-template-columns:minmax(0,1fr) 104px; }
 }
 #live-incoming:not([hidden]) { position:fixed; z-index:100; top:max(8px,env(safe-area-inset-top)); left:50%; transform:translateX(-50%); width:max-content; max-width:90vw; padding:8px 14px; border-radius:12px; color:#def1eb; background:#192626; font-size:13px; pointer-events:none; }
+.shift-prompt.notification-permission { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+.shift-prompt span { grid-column:1/-1; }
+.shift-prompt.notification-permission button { min-height:44px; white-space:normal; }
+.v58-shell .compact-head .patient-name { min-width:0; overflow-wrap:anywhere; }
+.v58-shell .focus-card .compact-controls > .primary-btn:only-child { grid-column:1/-1; }
+@media(max-width:360px) {
+  .v58-shell .focus-card .compact-controls { grid-template-columns:minmax(0,1fr) minmax(0,1.5fr); }
+  .v58-shell .compact-controls > button { min-width:0; }
+}

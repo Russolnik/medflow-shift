@@ -108,6 +108,7 @@ const seed = {
 let state = load();
 let uiState = loadUiState();
 let view = APP_VIEWS.includes(uiState.view) ? uiState.view : 'today';
+if(['today','directions'].includes(window.medflowBootTab))view=window.medflowBootTab;
 let direction = 'all';
 let departmentFilter = 'all';
 let blockFilter = 'all';
@@ -116,7 +117,7 @@ let contactRoleFilter = 'all';
 let patientSearch = '';
 let contactSearch = '';
 let searchOpen = false;
-let modal = null;
+let modal = window.medflowBootTab==='more'?{type:'more-menu'}:null;
 let renderedModalKey = '';
 let showCompleted = false;
 let undoEntry = null;
@@ -172,6 +173,7 @@ function loadUiState() {
     const leadTimes=Array.isArray(value.notificationLeadTimes)?value.notificationLeadTimes.map(Number).filter(item=>NOTIFICATION_LEAD_OPTIONS.includes(item)):NOTIFICATION_LEAD_OPTIONS;
     return {
       fabCollapsed:Boolean(value.fabCollapsed),
+      continuedShift:String(value.continuedShift||''),
       notificationLevel:notificationConfigVersion>=1&&['important','all','off'].includes(value.notificationLevel)?value.notificationLevel:'all',
       notificationLeadTimes:[...new Set(leadTimes)].sort((a,b)=>b-a),
       notificationConfigVersion:1,
@@ -1636,9 +1638,9 @@ function todayView(active, completed) {
   const queuedPatients = visibleActive.filter(p => !engagedPatients.includes(p));
   const engaged = engagedPatients.length;
   const previousDay=new Date(state.shiftStartedAt).toDateString()!==new Date().toDateString();
-  const suggestShift=previousDay && Date.now()-state.shiftStartedAt>=18*3600000 && (!activeTeamShift()||canManageTeam());
+  const suggestShift=previousDay && Date.now()-state.shiftStartedAt>=18*3600000 && uiState.continuedShift!==shiftPromptKey() && (!activeTeamShift()||canManageTeam());
   return `
-    ${suggestShift?`<aside class="notification-permission"><span>Продолжить прошлую смену или начать новую?</span><button data-action="new-shift">Новая смена</button></aside>`:''}
+    ${suggestShift?`<aside class="notification-permission shift-prompt"><span>Продолжить прошлую смену?</span><button data-action="continue-shift">Продолжить</button><button data-action="new-shift">Начать новую</button></aside>`:''}
     ${activeTeamShift()&&notificationPermission()==='default'?`<aside class="notification-permission"><span><b>Уведомления команды выключены</b><small>Разреши их, чтобы не пропустить срочное поручение или задачу ко времени.</small></span><button data-action="notifications-enable">Включить</button></aside>`:''}
     ${pendingIncoming().length?`<button class="inbox-banner" data-view="inbox"><span><b>${pendingIncoming().length}</b><i>Новые поручения</i></span><strong>Посмотреть →</strong></button>`:''}
     ${activeSearchView()}
@@ -1670,6 +1672,9 @@ function pendingIncoming() {
     const urgentA=Boolean(currentStep(a)?.urgent), urgentB=Boolean(currentStep(b)?.urgent);
     return Number(urgentB)-Number(urgentA)||(Number(a.inboxCreatedAt)||0)-(Number(b.inboxCreatedAt)||0);
   });
+}
+function shiftPromptKey() {
+  return JSON.stringify([cloud.session?.user?.id||'',activeTeamShift()?team.shiftId:'solo',state.shiftStartedAt]);
 }
 function rejectedIncoming() {
   if(!activeTeamShift())return [];
@@ -2831,6 +2836,7 @@ async function handleAction(action, el, e) {
   if (action==='export-backup') { exportBackup(); cloud.message='Резервная копия скачана'; return; }
   if (action==='import-backup') { document.getElementById('backup-file')?.click(); return; }
   if (action==='confirm-import-backup') { state=normalizeState(clone(modal.importState)); modal=null; save(); cloud.message='Резервная копия восстановлена'; view='today'; return render(); }
+  if (action==='continue-shift') { storeUiState({continuedShift:shiftPromptKey()}); return render(true); }
   if (action==='toggle-completed') { showCompleted=!showCompleted; return render(true); }
   if (action==='save-thresholds') {
     e?.preventDefault();
