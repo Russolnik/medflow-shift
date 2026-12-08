@@ -278,7 +278,11 @@ const step = (title, state='waiting', type='other') => ({ id:title, title, state
 {
   const operation = { pinned:false, priority:'normal', steps:[step('Операция','active','operation')] };
   const earlyProcedure = { pinned:false, priority:'normal', steps:[{...step('ЭКГ','active','ecg'),time:'07:00'}] };
-  assert.ok(api.comparePatients(operation, earlyProcedure, 'time-asc') < 0);
+  assert.ok(api.comparePatients(operation, earlyProcedure, 'time-asc') > 0);
+  const repeat={steps:[{...step('Операция','in_progress','operation'),id:'op1'},{...step('Операция','waiting','operation'),id:'op2'}]};
+  api.completeCurrentStep(repeat,false,1234);
+  assert.equal(api.currentStep(repeat).id,'op2');
+  assert.equal(repeat.steps[0].state,'done');
   assert.equal(api.stepMatchesDirection(step('УВЧ','active','other'), 'other'), true);
 }
 
@@ -545,7 +549,7 @@ const step = (title, state='waiting', type='other') => ({ id:title, title, state
 
 {
   const sw = fs.readFileSync(path.join(__dirname,'..','dist','sw.js'),'utf8');
-  assert.ok(sw.includes("medflow-shell-v69"));
+  assert.ok(sw.includes("medflow-shell-v70"));
   assert.ok(sw.includes("'./index.html', './styles.css', './app.js'"));
   assert.ok(sw.includes("'./icons/house.svg'"));
   assert.ok(sw.includes("'./icons/stethoscope.svg'"));

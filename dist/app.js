@@ -135,6 +135,15 @@ let cloud = {
 };
 let team = loadTeamSession();
 let teamLiveSocket = null;
+const onlineMembers=new Map();
+let syncChecks=0, syncFailures=0;
+function memberConnection(member) {
+  const self=member.user_id===cloud.session?.user?.id;
+  const live=self?navigator.onLine:onlineMembers.has(member.user_id)&&team.liveStatus==='live';
+  const last=self?team.lastSyncedAt:onlineMembers.get(member.user_id)?.syncedAt;
+  const seen=last||Date.parse(member.last_seen_at);
+  return (live?'На связи':'Связь не подтверждена')+(seen?' · '+(last?'синхр. ':'активность ')+new Date(seen).toLocaleString('ru-RU'):'');
+}
 let teamLiveHeartbeat = null;
 let teamLiveReconnect = null;
 let teamNotice = null;
@@ -149,7 +158,8 @@ let pendingBackgroundRender = false;
 let lastTeamNoticeKey = '';
 let lastTeamNoticeAt = 0;
 let authBusy = false;
-let appHydrating = Boolean(activeTeamShift() && navigator.onLine);
+let sessionRefresh=null;
+let appHydrating = Boolean(activeTeamShift() && !team.remoteVersion && navigator.onLine);
 let notificationCheckBusy = false;
 let notificationLog = loadNotificationLog();
 if (view === 'inbox' && !activeTeamShift()) view = 'today';
@@ -393,6 +403,7 @@ function notificationPermission() {
   return 'Notification' in globalThis ? Notification.permission : 'unsupported';
 }
 function disconnectTeamRealtime() {
+  onlineMembers.clear();
   if(teamLiveHeartbeat) clearInterval(teamLiveHeartbeat);
   if(teamLiveReconnect) clearTimeout(teamLiveReconnect);
   teamLiveHeartbeat=null;teamLiveReconnect=null;
@@ -434,16 +445,31 @@ function connectTeamRealtime() {
   const socket=new WebSocket(`${SUPABASE_URL.replace('https://','wss://')}/realtime/v1/websocket?apikey=${encodeURIComponent(SUPABASE_PUBLISHABLE_KEY)}&vsn=1.0.0`);
   teamLiveSocket=socket;
   let ref=1;
+  let joined=false;
+  const track=()=>send('presence',{type:'presence',event:'track',payload:{syncedAt:team.lastSyncedAt||0}});
   const send=(event,payload={},sendTopic=topic)=>{if(socket.readyState===WebSocket.OPEN)socket.send(JSON.stringify({topic:sendTopic,event,payload,ref:String(ref++)}));};
   socket.onopen=()=>{
     team.liveStatus='connecting';
-    send('phx_join',{config:{broadcast:{self:false},presence:{key:cloud.session?.user?.id||''},postgres_changes:[{event:'UPDATE',schema:'public',table:'medflow_shifts',filter:`id=eq.${team.shiftId}`}]},access_token:cloud.session?.access_token||''});
-    teamLiveHeartbeat=setInterval(()=>send('heartbeat',{},'phoenix'),25000);
+    send('phx_join',{config:{broadcast:{self:false},presence:{enabled:true,key:cloud.session?.user?.id||''},postgres_changes:[{event:'UPDATE',schema:'public',table:'medflow_shifts',filter:`id=eq.${team.shiftId}`}]},access_token:cloud.session?.access_token||''});
+    teamLiveHeartbeat=setInterval(()=>{send('heartbeat',{},'phoenix');if(joined)track();},25000);
     if(view==='settings')requestBackgroundRender(true);
   };
   socket.onmessage=async event=>{
+    if(socket!==teamLiveSocket||!activeTeamShift())return;
     let message;try{message=JSON.parse(event.data);}catch{return;}
+    if(['presence_state','presence_diff'].includes(message.event)){
+      const full=message.event==='presence_state';
+      if(full)onlineMembers.clear();
+      const payload=message.payload||{};
+      for(const key of Object.keys(payload.leaves||{}))onlineMembers.delete(key);
+      for(const [key,value] of Object.entries(full?payload:payload.joins||{})){
+        const latest=Math.max(0,...(value.metas||[]).map(meta=>Number(meta.syncedAt)||0));
+        onlineMembers.set(key,{syncedAt:latest});
+      }
+      return;
+    }
     if(message?.event==='phx_reply'&&message?.payload?.status==='ok') {
+      if(!joined && String(message.ref)==='1'){joined=true;track();}
       team.liveStatus='live';
       if(view==='settings')requestBackgroundRender(true);
       return;
@@ -538,11 +564,11 @@ function cloudHeaders(auth=true) {
   return headers;
 }
 async function cloudRequest(path, options={}, auth=true) {
-  const response = await fetch(`${SUPABASE_URL}${path}`, { ...options, headers: { ...cloudHeaders(auth), ...(options.headers || {}) } });
+  const response = await fetch(`${SUPABASE_URL}${path}`, { signal:globalThis.AbortSignal?.timeout?.(15000), ...options, headers: { ...cloudHeaders(auth), ...(options.headers || {}) } });
   const text = await response.text();
   let body = null;
   try { body = text ? JSON.parse(text) : null; } catch { body = text; }
-  if (!response.ok) throw new Error(body?.msg || body?.message || body?.error_description || body?.error || `Ошибка ${response.status}`);
+  if (!response.ok) throw Object.assign(new Error(body?.msg || body?.message || body?.error_description || body?.error || `Ошибка ${response.status}`), {status:response.status,code:body?.error_code||body?.code});
   return body;
 }
 async function refreshCloudSession() {
@@ -550,9 +576,17 @@ async function refreshCloudSession() {
   if (!token || !navigator.onLine) return false;
   try {
     const session = await cloudRequest('/auth/v1/token?grant_type=refresh_token', { method:'POST', body:JSON.stringify({refresh_token:token}) }, false);
+    if(cloud.session?.refresh_token!==token)return false;
     storeCloudSession(session);
     return true;
-  } catch {
+  } catch(error) {
+    if(cloud.session?.refresh_token!==token)return false;
+    if(!['refresh_token_not_found','refresh_token_already_used','session_not_found'].includes(error.code)){
+      cloud.status=navigator.onLine?'pending':'offline';
+      cloud.message='Не удалось обновить вход. Повторим при восстановлении связи';
+      scheduleCloudRetry();
+      return false;
+    }
     storeCloudSession(null);
     cloud.status = 'local';
     cloud.message = 'Нужно войти снова';
@@ -562,7 +596,10 @@ async function refreshCloudSession() {
 async function ensureCloudSession() {
   if (!cloud.session?.access_token) return false;
   const expiresAt = Number(cloud.session.expires_at || 0) * 1000;
-  if (expiresAt && expiresAt < Date.now() + 60000) return refreshCloudSession();
+  if (expiresAt && expiresAt < Date.now() + 60000) {
+    if(!sessionRefresh)sessionRefresh=refreshCloudSession().finally(()=>{sessionRefresh=null;});
+    return sessionRefresh;
+  }
   return true;
 }
 async function teamRpc(name,args={}) {
@@ -634,6 +671,7 @@ async function syncSharedShift({preferRemote=false,initial=false}={}) {
   if(deferSyncForOpenForm()) return;
   const shiftId=team.shiftId, accountId=cloud.session.user.id;
   cloud.syncing=true; cloud.status='syncing';
+  syncChecks++;
   try {
     const ready=await ensureCloudSession(); if(!ready||!sameTeamSelection(shiftId,accountId))return;
     await flushTeamReleases();
@@ -686,7 +724,7 @@ async function syncSharedShift({preferRemote=false,initial=false}={}) {
     teamPendingRemote=false;
     await fetchTeamMembers(); clearCloudRetry();
     return true;
-  } catch(error) { cloud.status='error';cloud.message=error.message||'Не удалось синхронизировать общую смену';scheduleCloudRetry(); }
+  } catch(error) { syncFailures++;cloud.status='error';cloud.message=error.message||'Не удалось синхронизировать общую смену';scheduleCloudRetry(); }
   finally {if(initial)teamHydrating=false;appHydrating=false;cloud.syncing=false;requestBackgroundRender(true);}
   return false;
 }
@@ -1234,8 +1272,7 @@ function comparePatients(a, b, mode=state.settings.sortMode) {
   const blockDifference=compareOperationBlocks(a,b);
   const departmentDifference=compareDepartments(a,b);
   const timeDifference=comparePatientTimes(a,b);
-  if (mode === 'priority') return priorityDifference || departmentDifference || destinationDifference || blockDifference || timeDifference || compareSurnames(a,b);
-  const fixedPriority = patient => patient.pinned ? 3 : (currentStep(patient)?.urgent || patient.priority === 'urgent') ? 2 : hasTodayOperation(patient) ? 1 : 0;
+  if (mode === 'priority') return priorityDifference || timeDifference || departmentDifference || destinationDifference || blockDifference || compareSurnames(a,b);
   if (mode === 'block') {
     return blockDifference || priorityDifference || departmentDifference || destinationDifference || timeDifference || compareSurnames(a,b);
   }
@@ -1251,8 +1288,7 @@ function comparePatients(a, b, mode=state.settings.sortMode) {
   if (mode === 'destination') {
     return destinationDifference || priorityDifference || blockDifference || departmentDifference || timeDifference || compareSurnames(a,b);
   }
-  const protectedPriorityDifference=fixedPriority(b)-fixedPriority(a);
-  return protectedPriorityDifference || comparePatientTimes(a,b,mode==='time-desc') || destinationDifference || blockDifference || departmentDifference || compareSurnames(a,b);
+  return comparePatientTimes(a,b,mode==='time-desc') || priorityDifference || destinationDifference || blockDifference || departmentDifference || compareSurnames(a,b);
 }
 function sortPatients(patients, mode=state.settings.sortMode) {
   return [...patients].sort((a,b) => comparePatients(a,b,mode));
@@ -1599,7 +1635,10 @@ function todayView(active, completed) {
   const engagedPatients = visibleActive.filter(p => p.steps.some(s => ['in_progress','in_or','pickup'].includes(s.state)));
   const queuedPatients = visibleActive.filter(p => !engagedPatients.includes(p));
   const engaged = engagedPatients.length;
+  const previousDay=new Date(state.shiftStartedAt).toDateString()!==new Date().toDateString();
+  const suggestShift=previousDay && Date.now()-state.shiftStartedAt>=18*3600000 && (!activeTeamShift()||canManageTeam());
   return `
+    ${suggestShift?`<aside class="notification-permission"><span>Продолжить прошлую смену или начать новую?</span><button data-action="new-shift">Новая смена</button></aside>`:''}
     ${activeTeamShift()&&notificationPermission()==='default'?`<aside class="notification-permission"><span><b>Уведомления команды выключены</b><small>Разреши их, чтобы не пропустить срочное поручение или задачу ко времени.</small></span><button data-action="notifications-enable">Включить</button></aside>`:''}
     ${pendingIncoming().length?`<button class="inbox-banner" data-view="inbox"><span><b>${pendingIncoming().length}</b><i>Новые поручения</i></span><strong>Посмотреть →</strong></button>`:''}
     ${activeSearchView()}
@@ -1642,6 +1681,7 @@ function incomingCard(patient) {
     <div class="incoming-head"><div><div class="patient-name">${esc(patient.surname)} <span class="patient-room">· п.${esc(patient.room||'?')}</span></div><small>${esc(departmentLabel(patient.departmentId))}${patient.inboxCreatedAt?` · ${fmtClock(patient.inboxCreatedAt)}`:''}</small></div>${urgent?'<span class="badge urgent">СРОЧНО</span>':''}</div>
     <div class="incoming-task"><span>Поручение</span><b>${esc(step?.title||'Уточнить')}</b>${stepTimeLabel(step)?`<small>${esc(stepTimeLabel(step))}</small>`:''}</div>
     ${teamPatientMetaView(patient)}
+    ${canEditTeam()?`<button class="secondary-btn" data-action="edit-incoming" data-patient="${esc(patient.id)}">Редактировать поручение</button>`:''}
     ${patientCareFlags(patient).length?`<div class="care-flag-badges">${patientCareFlags(patient).map(item=>`<span>${item.icon} ${esc(item.label)}</span>`).join('')}</div>`:''}
     ${canOperateTeam()?`<div class="incoming-actions"><button class="primary-btn" data-action="accept-incoming" data-patient="${patient.id}">Принять в очередь</button><button class="secondary-btn" data-action="reject-incoming" data-patient="${patient.id}">Отклонить</button></div>`:'<p class="inbox-role-note">Ожидает решения санитара</p>'}
   </article>`;
@@ -1670,10 +1710,14 @@ function directionsView() {
   const working=sortPatients(patients.filter(patient=>statusFor(patient)==='working'));
   const waiting=sortPatients(patients.filter(patient=>statusFor(patient)==='waiting'));
   const handled=sortPatients(patients.filter(patient=>statusFor(patient)==='handled'));
-  const countFor=id=>state.patients.filter(patient=>patientMatchesDepartment(patient)&&patientMatchesBlock(patient)&&patientMatchesSearch(patient)&&patient.steps.some(step=>stepMatchesDirection(step,id))).length;
+  const visibleSteps=state.patients.filter(p=>patientMatchesDepartment(p)&&patientMatchesBlock(p)&&patientMatchesSearch(p)).flatMap(p=>p.steps);
+  const countFor=id=>{
+    const steps=visibleSteps.filter(step=>stepMatchesDirection(step,id));
+    return `${steps.filter(step=>step.state==='done').length}/${steps.length}`;
+  };
   return `
     ${activeSearchView()}
-    <div class="section-head directions-head"><div><h2>По направлениям</h2><span>выбери нужное направление</span></div><button class="secondary-btn manage-directions-btn" data-action="manage-directions">Настроить</button></div>
+    <div class="section-head directions-head"><div><h2>По направлениям</h2><span>Выполнено / всего этапов</span></div><button class="secondary-btn manage-directions-btn" data-action="manage-directions">Настроить</button></div>
     <div class="direction-filters filters" role="tablist" aria-label="Направления">${dirs.map(item=>`<button class="chip ${direction===item.id?'active':''}" data-direction="${esc(item.id)}" role="tab" aria-selected="${direction===item.id}"><span>${esc(item.label)}</span><b>${countFor(item.id)}</b></button>`).join('')}</div>
     ${departmentFiltersView(true)}
     ${working.length?`<div class="section-head status-section working"><h2>В работе</h2><span>${working.length}</span></div><div class="patient-list">${working.map(compactPatientCard).join('')}</div>`:''}
@@ -1814,8 +1858,9 @@ function teamSettingsView() {
   if(!cloud.session) return `<section class="settings-card team-settings-card"><div class="settings-card-head"><h2>Общая смена</h2><span>нужен аккаунт</span></div><p>Войди в облако выше, чтобы создать смену или подключиться по одноразовому коду.</p></section>`;
   if(!activeTeamShift()) return `<section class="settings-card team-settings-card"><div class="settings-card-head"><h2>Общая смена</h2><span>не подключена</span></div><p>Создай смену для своего отделения или введи код от владельца. Личные данные останутся отдельной копией.</p><div class="settings-actions"><button class="primary-btn" data-action="team-create-open">Создать смену</button><button class="secondary-btn" data-action="team-join-open">Ввести код</button></div></section>`;
   const actor=currentActor();
-  const members=team.members.map(member=>`<div class="team-member"><div><b>${esc(member.display_name)}</b><span>${esc(roleLabel(member.role))}${member.user_id===actor.id?' · это вы':''}</span></div>${canManageTeam()&&member.user_id!==actor.id?`<button class="secondary-btn" data-action="team-member-open" data-member="${esc(member.user_id)}">Права</button>`:''}</div>`).join('');
-  const liveLabel=team.liveStatus==='live'?'онлайн':team.liveStatus==='reconnecting'?'переподключение':'не в эфире';
+  const members=team.members.map(member=>`<div class="team-member"><div><b>${esc(member.display_name)}</b><span>${esc(roleLabel(member.role))}${member.user_id===actor.id?' · это вы':''} · ${esc(memberConnection(member))}</span></div>${canManageTeam()&&member.user_id!==actor.id?`<button class="secondary-btn" data-action="team-member-open" data-member="${esc(member.user_id)}">Права</button>`:''}</div>`).join('');
+  const connection=team.liveStatus==='live'?'онлайн':team.liveStatus==='reconnecting'?'переподключение':'не в эфире';
+  const liveLabel=`${connection} · ошибок синхронизации с открытия: ${syncFailures}/${syncChecks}`;
   return `<section class="settings-card team-settings-card active"><div class="settings-card-head"><h2>${esc(team.title||'Общая смена')}</h2><span>${esc(roleLabel(teamRole()))} · ${liveLabel}</span></div><p>Очередь обновляется между участниками в реальном времени. Открытая форма не перезаписывается входящими изменениями.</p><div class="team-members">${members||'<div class="team-member"><span>Загружаем участников…</span></div>'}</div>${team.invite?`<div class="invite-code"><span>Одноразовый код · ${esc(roleLabel(team.invite.role))}</span><b>${esc(team.invite.code)}</b><button class="secondary-btn" data-action="team-copy-code" data-code="${esc(team.invite.code)}">Копировать</button></div>`:''}<div class="settings-actions">${canManageTeam()?'<button class="primary-btn" data-action="team-invite-open">Пригласить</button>':''}<button class="secondary-btn" data-action="team-refresh">Обновить</button><button class="danger-btn" data-action="team-leave-open">${canManageTeam()?'Закрыть смену':'Покинуть'}</button></div>${team.error?`<p class="cloud-message">${esc(team.error)}</p>`:''}</section>`;
 }
 
@@ -2165,13 +2210,14 @@ function modalView() {
     </section></div>`;
   }
   if (modal.type === 'edit-patient') {
-    const p = state.patients.find(x => x.id === modal.patient);
+    const p = editableRecord(modal.patient);
     if (!p) return '';
     const editedStep = currentStep(p);
     const urgent = editedStep?.urgent || p.priority === 'urgent';
     return `<div class="modal-backdrop" data-action="close"><section class="modal" onclick="event.stopPropagation()">
       <h2>Данные карточки</h2><p class="modal-sub">Быстрая правка без изменения маршрута</p>
       <form id="edit-patient-form" class="form-grid">
+        ${modal.incoming&&editedStep?`<div class="field"><label>Направление</label><select name="incoming-type">${directionOptions(editedStep.type,true)}</select></div>`:''}
         <div class="field"><label>Фамилия</label><input required name="surname" value="${esc(p.surname)}" /></div>
         <div class="field"><label>Палата</label><input name="room" value="${esc(p.room || '')}" placeholder="Можно уточнить позже" /></div>
         <div class="field" data-edit-field="department"><label>Отделение</label><select name="department">${departmentOptions(p.departmentId)}</select></div>
@@ -2180,7 +2226,7 @@ function modalView() {
         <div class="field" data-edit-field="transport"><label>Передвижение</label><select name="transport">
           ${['','Пешком с сопровождением','Кресло','Каталка'].map(x=>`<option value="${x}" ${p.transport===x?'selected':''}>${x||'Уточнить позже'}</option>`).join('')}
         </select></div>
-        ${hasTodayOperation(p)?`<div class="field operation-field"><label>Оперблок</label><select name="block">
+        ${hasTodayOperation(p)||modal.incoming?`<div class="field operation-field" ${modal.incoming?'data-incoming-block':''} ${hasTodayOperation(p)?'':'hidden'}><label>Оперблок</label><select name="block">
           <option value="" ${!p.block?'selected':''}>Не указан</option><option value="op" ${p.block==='op'?'selected':''}>Оперблок (ОПРБЛК)</option><option value="angio" ${p.block==='angio'?'selected':''}>Ангиоблок (АНГБЛК)</option>
         </select></div>`:''}
         ${timeChoice('time',editedStep,'Время текущего этапа')}
@@ -2228,8 +2274,8 @@ function modalView() {
     const routeHasOperation = modal.steps.some(isOperationStep);
     return `<div class="modal-backdrop" data-action="close"><section class="modal route-modal" onclick="event.stopPropagation()">
       <h2>Цепочка · ${esc(p?.surname || '')}</h2><p class="modal-sub">Направление текущего этапа можно менять до начала выполнения</p>
-      <div class="route-editor">${modal.steps.map((s,i)=>{const editable=canEditRouteStep(s);const movable=s.state==='waiting';const canUp=movable&&i>0&&modal.steps[i-1].state==='waiting';const canDown=movable&&i<modal.steps.length-1&&modal.steps[i+1].state==='waiting';const hint=!editable?'Этап уже выполняется или завершён':!movable?'Текущий этап можно изменить':'Можно изменить порядок или удалить';const customTitle=s.title===typeLabel(s.type)?'':s.title;return `<div class="route-editor-item ${editable?'':'locked'}"><div class="route-editor-head"><span class="route-index">${i+1}</span><select class="route-type-select" data-route-type="${i}" aria-label="Направление этапа ${i+1}" ${editable?'':'disabled'}>${directionOptions(s.type,true)}</select><div class="route-tools"><button data-action="route-up" data-index="${i}" aria-label="Поднять этап" ${canUp?'':'disabled'}>↑</button><button data-action="route-down" data-index="${i}" aria-label="Опустить этап" ${canDown?'':'disabled'}>↓</button><button data-action="route-delete" data-index="${i}" aria-label="Удалить этап" ${movable?'':'disabled'}>×</button></div></div><div class="route-item-copy"><input class="route-title-input" data-route-title="${i}" value="${esc(customTitle)}" placeholder="Уточнение (необязательно)" aria-label="Уточнение этапа ${i+1}" ${editable?'':'disabled'} /><div class="route-time-control"><input class="route-time-input" type="text" inputmode="numeric" autocomplete="off" maxlength="5" placeholder="08:00" data-route-time="${i}" value="${esc(s.time || '')}" aria-label="Время этапа ${i+1}" ${!editable||s.timeFlexible?'disabled':''} /><label><input type="checkbox" data-route-time-none="${i}" ${s.timeFlexible?'checked':''} ${editable?'':'disabled'} />без времени</label></div></div><small class="route-item-hint">${hint}</small></div>`;}).join('')}</div>
-      <section class="route-new-step"><b>Добавить следующий этап</b><div class="route-add"><select id="route-type" aria-label="Направление нового этапа">${directionOptions('', true)}</select><input id="route-custom" placeholder="Уточнение" aria-label="Уточнение нового этапа" /><div class="route-time-control"><input id="route-time" type="text" inputmode="numeric" autocomplete="off" maxlength="5" placeholder="08:00" aria-label="Время нового этапа" /><label><input id="route-time-none" type="checkbox" />без времени</label></div><button class="secondary-btn" data-action="route-add">＋ Добавить</button></div></section>
+      <div class="route-editor">${modal.steps.map((s,i)=>{const editable=canEditRouteStep(s);const movable=s.state==='waiting';const canUp=editable&&canEditRouteStep(modal.steps[i-1]);const canDown=editable&&canEditRouteStep(modal.steps[i+1]);const hint=!editable?'Этап уже выполняется или завершён':!movable?'Текущий этап можно изменить':'Можно изменить порядок или удалить';const customTitle=s.title===typeLabel(s.type)?'':s.title;return `<div class="route-editor-item ${editable?'':'locked'}"><div class="route-editor-head"><span class="route-index">${i+1}</span><select class="route-type-select" data-route-type="${i}" aria-label="Направление этапа ${i+1}" ${editable?'':'disabled'}>${directionOptions(s.type,true)}</select><div class="route-tools"><button data-action="route-up" data-index="${i}" aria-label="Поднять этап" ${canUp?'':'disabled'}>↑</button><button data-action="route-down" data-index="${i}" aria-label="Опустить этап" ${canDown?'':'disabled'}>↓</button><button data-action="route-delete" data-index="${i}" aria-label="Удалить этап" ${movable?'':'disabled'}>×</button></div></div><div class="route-item-copy"><input class="route-title-input" data-route-title="${i}" value="${esc(customTitle)}" placeholder="Уточнение (необязательно)" aria-label="Уточнение этапа ${i+1}" ${editable?'':'disabled'} /><div class="route-time-control"><input class="route-time-input" type="text" inputmode="numeric" autocomplete="off" maxlength="5" placeholder="08:00" data-route-time="${i}" value="${esc(s.time || '')}" aria-label="Время этапа ${i+1}" ${!editable||s.timeFlexible?'disabled':''} /><label><input type="checkbox" data-route-time-none="${i}" ${s.timeFlexible?'checked':''} ${editable?'':'disabled'} />без времени</label></div></div><small class="route-item-hint">${hint}</small></div>`;}).join('')}</div>
+      <section class="route-new-step"><b>Добавить следующий этап</b><div class="route-add"><select id="route-type" aria-label="Направление нового этапа">${directionOptions('', true)}</select><input id="route-custom" placeholder="Уточнение" aria-label="Уточнение нового этапа" /><div class="route-time-control"><input id="route-time" type="text" inputmode="numeric" autocomplete="off" maxlength="5" placeholder="08:00" aria-label="Время нового этапа" /><label><input id="route-time-none" type="checkbox" />без времени</label></div><select id="route-position" aria-label="Положение этапа"><option value="">В конец маршрута</option>${modal.steps.filter(canEditRouteStep).map(step=>`<option value="${esc(step.id)}">Перед: ${esc(step.title)}</option>`).join('')}</select><button class="secondary-btn" data-action="route-add">＋ Добавить</button></div></section>
       <label class="route-operation-block" data-route-operation-block ${routeHasOperation?'':'hidden'}><span>Оперблок для операции</span><select data-route-block><option value="" ${!modal.block?'selected':''}>Не указан</option><option value="op" ${modal.block==='op'?'selected':''}>ОПРБЛК</option><option value="angio" ${modal.block==='angio'?'selected':''}>АНГБЛК</option></select><small>Один блок применяется ко всем операциям в этой цепочке</small></label>
       <div class="modal-actions"><button class="secondary-btn" data-action="details" data-patient="${modal.patient}">Назад</button><button class="primary-btn" data-action="route-save" data-patient="${modal.patient}">Сохранить цепочку</button></div>
     </section></div>`;
@@ -2241,12 +2287,12 @@ function modalView() {
         ${entryTargetChoice(modal.target)}
         <div class="field"><label>Фамилия</label><input required name="surname" placeholder="Иванов" autofocus /></div>
         <div class="field"><label>Палата</label><input name="room" placeholder="Можно позже" /></div>
+        <div class="field"><label>Что сейчас</label><select name="type">${directionOptions('', true)}</select></div>
+        <div class="field operation-field" data-operation-field hidden><label>Оперблок</label><select name="block"><option value="">Не указан</option><option value="op">Оперблок (ОПРБЛК)</option><option value="angio">Ангиоблок (АНГБЛК)</option></select></div>
+        ${timeChoice('time',{},'Время')}
+        <div class="field"><label>Уточнение</label><input name="title" placeholder="Например, ХО или срочное КТ" /></div>
         <div class="field"><label>Отделение</label><select name="department">${departmentOptions(ownDepartmentId())}</select></div>
         <div class="field"><label>Врач</label><select name="doctor">${doctorOptions()}</select></div>
-        <div class="field"><label>Что сейчас</label><select name="type">${directionOptions('', true)}</select></div>
-        <div class="field"><label>Уточнение</label><input name="title" placeholder="Например, ХО или срочное КТ" /></div>
-        ${timeChoice('time',{},'Время')}
-        <div class="field operation-field" data-operation-field hidden><label>Оперблок</label><select name="block"><option value="">Не указан</option><option value="op">Оперблок (ОПРБЛК)</option><option value="angio">Ангиоблок (АНГБЛК)</option></select></div>
         <label class="urgent-toggle"><input type="checkbox" name="urgent" /><span><b>Срочно</b><small>Поднять поручение наверх</small></span></label>
         <div class="field full">${careFlagsView()}</div>
       </form>
@@ -2355,6 +2401,11 @@ function bindFloatingAddGesture() {
 }
 
 function bind() {
+  const incomingType=document.querySelector('[name="incoming-type"]');
+  if(incomingType)incomingType.onchange=()=>{
+    const field=document.querySelector('[data-incoming-block]');
+    if(field)field.hidden=incomingType.value!=='operation'&&!editableRecord(modal.patient)?.steps.slice(1).some(isOperationStep);
+  };
   document.querySelectorAll('[data-view]').forEach(el=>el.onclick=()=>{view=el.dataset.view;storeUiState({view});modal=null;searchOpen=false;render();});
   document.querySelectorAll('[data-direction]').forEach(el=>el.onclick=()=>{direction=el.dataset.direction; render(true);});
   document.querySelectorAll('[data-scroll-direction]').forEach(el=>el.onclick=()=>{
@@ -2467,6 +2518,10 @@ function markPatientCreated(patient) {
   const actor=currentActor();
   patient.createdBy=actor.id; patient.createdByName=actor.name; patient.updatedBy=actor.id; patient.updatedAt=Date.now();
   return patient;
+}
+function editableRecord(id) {
+  if(modal?.incoming)return activeTeamShift() && state.incoming.find(item=>item.id===id && item.inboxStatus==='pending');
+  return state.patients.find(item=>item.id===id);
 }
 function assignPatient(patient,userId=cloud.session?.user?.id) {
   const member=memberById(userId), actor=currentActor();
@@ -2858,6 +2913,7 @@ async function handleAction(action, el, e) {
   if (action==='details') { modal={type:'details',patient:el.dataset.patient}; return render(true); }
   if (action==='edit-patient-field') { modal={type:'edit-patient',patient:el.dataset.patient,focusField:el.dataset.field}; return render(true); }
   if (action==='edit-patient') { modal={type:'edit-patient',patient:el.dataset.patient}; return render(true); }
+  if (action==='edit-incoming' && activeTeamShift() && canEditTeam()) { modal={type:'edit-patient',incoming:true,patient:el.dataset.patient}; return render(true); }
   if (action==='rollback-status') {
     const p=state.patients.find(item=>item.id===el.dataset.patient), s=p&&currentStep(p); if(!p||!s)return;
     armUndo('Статус возвращён назад');
@@ -2881,12 +2937,14 @@ async function handleAction(action, el, e) {
   }
   if (action==='save-patient') {
     const form=document.getElementById('edit-patient-form'); if(!form.reportValidity()) return;
-    const fd=new FormData(form), p=state.patients.find(p=>p.id===el.dataset.patient), step=currentStep(p), timeChoiceValue=readTimeChoice(fd);
+    const fd=new FormData(form), p=editableRecord(el.dataset.patient); if(!p)return;
+    const step=currentStep(p), timeChoiceValue=readTimeChoice(fd);
+    if(modal.incoming&&step&&fd.get('incoming-type')!==step.type)changeRouteStepType(step,fd.get('incoming-type'));
     p.surname=fd.get('surname').trim(); p.room=fd.get('room').trim(); p.departmentId=String(fd.get('department')||''); p.doctorId=String(fd.get('doctor')||''); p.doctorName=p.doctorId&&p.doctorId!=='external'?(getContacts().find(item=>item.id===p.doctorId)?.name||String(fd.get('doctor-name')||'').trim()):String(fd.get('doctor-name')||'').trim(); p.transport=fd.get('transport'); p.block=hasTodayOperation(p)?String(fd.get('block')||''):''; p.note=fd.get('note').trim(); p.careFlags=fd.getAll('care-flag').map(String);
     const urgent=fd.get('urgent')==='on';
     if(step) { step.urgent=urgent; step.time=timeChoiceValue.time; step.timeFlexible=timeChoiceValue.timeFlexible; step.needsClarification=!p.room||!p.transport; }
     syncPatientPriority(p,urgent);
-    log(p,'Данные карточки изменены'); modal={type:'details',patient:p.id}; save(); return render(true);
+    log(p,'Данные карточки изменены'); modal=modal.incoming?null:{type:'details',patient:p.id}; save(); return render(true);
   }
   if (action==='edit-route') {
     const p=state.patients.find(p=>p.id===el.dataset.patient);
@@ -2895,7 +2953,11 @@ async function handleAction(action, el, e) {
   }
   if (action==='route-up' || action==='route-down') {
     const i=Number(el.dataset.index), j=action==='route-up'?i-1:i+1;
-    if(j>=0 && j<modal.steps.length && modal.steps[i].state==='waiting' && modal.steps[j].state==='waiting') [modal.steps[i],modal.steps[j]]=[modal.steps[j],modal.steps[i]];
+    if(canEditRouteStep(modal.steps[i])&&canEditRouteStep(modal.steps[j])) {
+      const steps=modal.steps;
+      [steps[i].state,steps[j].state]=[steps[j].state,steps[i].state];
+      [steps[i],steps[j]]=[steps[j],steps[i]];
+    }
     return render(true);
   }
   if (action==='route-delete') { const i=Number(el.dataset.index); if(modal.steps[i]?.state==='waiting') modal.steps.splice(i,1); return render(true); }
@@ -2906,7 +2968,14 @@ async function handleAction(action, el, e) {
     const timeInput=document.getElementById('route-time');
     if(!timeFlexible&&!validateTimeInput(timeInput,true)){timeInput.reportValidity();return;}
     const time=timeFlexible?'':normalizeTimeInput(timeInput.value);
-    modal.steps.push({id:uid(),type,title:custom||typeLabel(type),time,timeFlexible,state:'waiting'});
+    const before=modal.steps.findIndex(step=>step.id===document.getElementById('route-position')?.value && canEditRouteStep(step));
+    const next={id:uid(),type,title:custom||typeLabel(type),time,timeFlexible,state:'waiting'};
+    if(before<0)modal.steps.push(next);
+    else {
+      next.state=modal.steps[before].state;
+      modal.steps[before].state='waiting';
+      modal.steps.splice(before,0,next);
+    }
     return render(true);
   }
   if (action==='route-save') {
@@ -2937,6 +3006,8 @@ async function handleAction(action, el, e) {
     if (['finish','continue','operation-pickup','handoff','stop'].includes(mode) && !DOCUMENT_STATUSES.includes(finishStatus)) return;
     if(['start','continue','operation-pickup'].includes(mode)) {
       try {
+        if(el.disabled)return;
+        el.disabled=true;el.textContent='Проверяем исполнителя…';
         const claim=await claimPatientForWork(p);
         if(!claim?.ok) { modal={type:'confirm-takeover',patient:p.id,previousName:claim?.display_name||'другого сотрудника'};return render(true); }
         if(claim.newClaim) log(p,'Взят в работу');
@@ -3138,7 +3209,7 @@ handleAuthRedirect().then(async()=>{
   if(cloud.session && modal?.type!=='password-update') {
     await restoreSelectedTeamShift();
     if(activeTeamShift()) {
-      appHydrating=true; cloud.status='syncing'; render(true);
+      appHydrating=!team.remoteVersion; cloud.status='syncing'; render(true);
       await syncSharedShift();
     } else await syncCloudState();
   }
