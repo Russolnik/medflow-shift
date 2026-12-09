@@ -36,6 +36,17 @@ sandbox.window = { addEventListener: () => {} };
 vm.runInNewContext(source, sandbox, { filename: 'app.js' });
 
 const api = sandbox.__MEDFLOW_TEST__;
+{
+  const patient={surname:'Тест',room:'2',block:'angio',departmentId:'other',transport:'Кресло',steps:[{id:'one',type:'operation',state:'active',urgent:true,time:'09:45'}]};
+  api.stopCurrentStep(patient,'postpone-step',1234);
+  const draft=sandbox.archiveDraft(patient);
+  assert.equal(draft.block,'angio');
+  assert.equal(draft.direction,'operation');
+  assert.equal(draft.transport,'Кресло');
+  assert.equal(draft.departmentId,'other');
+  assert.equal(draft.time,undefined);
+  assert.equal(draft.urgent,undefined);
+}
 const step = (title, state='waiting', type='other') => ({ id:title, title, state, type });
 
 {
@@ -551,7 +562,7 @@ const step = (title, state='waiting', type='other') => ({ id:title, title, state
 
 {
   const sw = fs.readFileSync(path.join(__dirname,'..','dist','sw.js'),'utf8');
-  assert.ok(sw.includes("medflow-shell-v74"));
+  assert.ok(sw.includes("medflow-shell-v75"));
   assert.ok(sw.includes("'./index.html', './styles.css', './app.js'"));
   assert.ok(sw.includes("'./icons/house.svg'"));
   assert.ok(sw.includes("'./icons/stethoscope.svg'"));

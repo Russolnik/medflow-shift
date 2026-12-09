@@ -204,6 +204,7 @@ function loadTeamSession() {
   } catch { return {shiftId:'',accountId:'',title:'',role:'',displayName:'',remoteVersion:'',lastLocalAt:0,lastSyncedAt:0,members:[],pendingReleases:[],invite:null,loading:false,error:'',liveStatus:'off'}; }
 }
 function storeTeamSession(next={}) {
+  if(next.shiftId!==undefined && next.shiftId!==team.shiftId)forgetTeamPush();
   team={...team,...next};
   const persisted={shiftId:team.shiftId,accountId:team.accountId,title:team.title,role:team.role,displayName:team.displayName,remoteVersion:team.remoteVersion,lastLocalAt:team.lastLocalAt,lastSyncedAt:team.lastSyncedAt,members:team.members,pendingReleases:team.pendingReleases};
   if(team.shiftId) localStorage.setItem(TEAM_STORAGE_KEY,JSON.stringify(persisted)); else localStorage.removeItem(TEAM_STORAGE_KEY);
@@ -388,7 +389,7 @@ function showTeamNotice(message='Общая смена обновлена', impo
     requestBackgroundRender(true);
   },5000);
   const level=uiState.notificationLevel;
-  if(allowSystem&&document.hidden&&level!=='off'&&(level==='all'||important)) showSystemNotification(message,eventKey||'team-update');
+  if(allowSystem&&document.hidden&&level!=='off'&&!(target==='inbox'&&pushConfigured())&&(level==='all'||important)) showSystemNotification(message,eventKey||'team-update');
 }
 function activeEditor() {
   const element=document.activeElement;
@@ -564,9 +565,32 @@ function loadCloudSession() {
   catch { return null; }
 }
 function storeCloudSession(session) {
+  if(cloud.session?.user?.id!==session?.user?.id)forgetTeamPush();
   cloud.session = session || null;
   if (session) localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(session));
   else localStorage.removeItem(AUTH_STORAGE_KEY);
+}
+function pushConfigured(){return activeTeamShift()&&localStorage.getItem('medflow-push-scope')===JSON.stringify([team.accountId,team.shiftId]);}
+function forgetTeamPush(){
+  if(!localStorage.getItem('medflow-push-scope'))return;
+  localStorage.removeItem('medflow-push-scope');
+  navigator.serviceWorker?.getRegistration()?.then(r=>r?.pushManager?.getSubscription()).then(sub=>sub?.unsubscribe()).catch(()=>{});
+}
+async function registerTeamPush(){
+  if(!activeTeamShift()||!(await ensureCloudSession()))throw Error('Нужен вход в общую смену');
+  if(!navigator.serviceWorker||!('PushManager' in globalThis)||notificationPermission()!=='granted')throw Error('Разреши уведомления в поддерживаемом браузере');
+  const {shiftId,accountId}=team;
+  const call=body=>cloudRequest('/functions/v1/medflow-push',{method:'POST',body:JSON.stringify(body)});
+  const reg=await navigator.serviceWorker.ready;
+  let sub=await reg.pushManager.getSubscription();
+  if(!sub){
+    const {key}=await call({action:'key'});
+    const bytes=Uint8Array.from(atob(key.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
+    sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:bytes});
+  }
+  if(!sameTeamSelection(shiftId,accountId))throw Error('Смена изменилась');
+  await call({shift:shiftId,level:uiState.notificationLevel,subscription:sub.toJSON()});
+  if(sameTeamSelection(shiftId,accountId))localStorage.setItem('medflow-push-scope',JSON.stringify([accountId,shiftId]));
 }
 function sessionEmail() { return cloud.session?.user?.email || ''; }
 function cloudHeaders(auth=true) {
@@ -1919,7 +1943,7 @@ function notificationSettingsView() {
       <div>${NOTIFICATION_LEAD_OPTIONS.map(lead=>`<label><input type="checkbox" data-notification-lead value="${lead}" ${(uiState.notificationLeadTimes||[]).includes(lead)?'checked':''}><span>${lead===0?'В момент начала':`За ${lead} мин`}</span></label>`).join('')}</div>
       <small>Для поручений «без времени» отсчёт не создаётся — останется только уведомление о добавлении.</small>
     </fieldset>
-    <div class="settings-actions">${permissionButton}</div>
+    <div class="settings-actions">${permissionButton}${activeTeamShift()&&permission==='granted'?`<button class="secondary-btn" data-action="push-enable">${pushConfigured()?'Обновить подписку телефона':'Получать при закрытом MedFlow'}</button>`:''}</div>
   </section>`;
 }
 
@@ -2322,14 +2346,15 @@ function modalView() {
         ${entryTargetChoice(modal.target)}
         <div class="field"><label>Фамилия</label><input required name="surname" value="${esc(modal.surname||'')}" placeholder="Иванов" autofocus /></div>
         <div class="field"><label>Палата</label><input name="room" value="${esc(modal.room||'')}" placeholder="Можно позже" /></div>
-        <div class="field"><label>Что сейчас</label><select name="type">${directionOptions('', true)}</select></div>
-        <div class="field operation-field" data-operation-field hidden><label>Оперблок</label><select name="block"><option value="">Не указан</option><option value="op">Оперблок (ОПРБЛК)</option><option value="angio">Ангиоблок (АНГБЛК)</option></select></div>
+        <div class="field"><label>Что сейчас</label><select name="type">${directionOptions(modal.direction, true)}</select></div>
+        <div class="field operation-field" data-operation-field hidden><label>Оперблок</label><select name="block"><option value="">Не указан</option><option value="op" ${modal.block==='op'?'selected':''}>Оперблок (ОПРБЛК)</option><option value="angio" ${modal.block==='angio'?'selected':''}>Ангиоблок (АНГБЛК)</option></select></div>
         ${timeChoice('time',{},'Время')}
-        <div class="field"><label>Уточнение</label><input name="title" placeholder="Например, ХО или срочное КТ" /></div>
-        <div class="field"><label>Отделение</label><select name="department">${departmentOptions(ownDepartmentId())}</select></div>
-        <div class="field"><label>Врач</label><select name="doctor">${doctorOptions()}</select></div>
+        <div class="field"><label>Уточнение</label><input name="title" value="${esc(modal.title && modal.title!==typeLabel(modal.direction)?modal.title:'')}" placeholder="Например, ХО или срочное КТ" /></div>
+        <div class="field"><label>Отделение</label><select name="department">${departmentOptions(modal.departmentId??ownDepartmentId())}</select></div>
+        <div class="field"><label>Врач</label><select name="doctor">${doctorOptions(modal)}</select></div>
+        ${modal.direction?`<div class="field"><label>Передвижение</label><select name="transport">${[...new Set(["","Пешком с сопровождением","Кресло","Каталка",modal.transport])].map(v=>`<option value="${esc(v)}" ${v===modal.transport?"selected":""}>${esc(v||"Уточнить позже")}</option>`).join("")}</select></div><div class="field"><label>Врач вручную</label><input name="doctor-name" value="${esc(modal.doctorId==="external"?modal.doctorName:"")}" /></div>`:""}
         <label class="urgent-toggle"><input type="checkbox" name="urgent" /><span><b>Срочно</b><small>Поднять поручение наверх</small></span></label>
-        <div class="field full">${careFlagsView()}</div>
+        <div class="field full">${careFlagsView(modal.careFlags)}</div>
       </form>
       <div class="modal-actions"><button class="secondary-btn" data-action="close">Отмена</button><button class="primary-btn" data-action="submit-quick">Записать</button></div>
     </section></div>`;
@@ -2510,10 +2535,18 @@ function bind() {
     } catch(error) { cloud.message=error.message||'Не удалось прочитать файл'; view='settings'; render(); }
   };
 }
+function archiveDraft(p){
+  const steps=[...(p.steps||[])].reverse(), step=steps.find(isStoppedStep)||steps.find(s=>!SYSTEM_STEPS.some(x=>x.id===s.type))||steps[0];
+  const type=isOperationStep(step)?'operation':step?.type;
+  const block=step?.operationBlock||p.block;
+  return {surname:p.surname,room:p.room,direction:[...getDirections(),...SYSTEM_STEPS].some(d=>d.id===type)?type:'other',title:step?.title||'',
+    block:['xo','gxo'].includes(block)?'op':block,departmentId:p.departmentId||'',transport:p.transport||'',careFlags:[...(p.careFlags||[])],
+    doctorId:doctorContacts().some(d=>d.id===p.doctorId)?p.doctorId:(p.doctorName||p.doctorId==='external'?'external':''),doctorName:p.doctorName||''};
+}
 function refreshOperationField(form) {
   const field=form?.querySelector('[data-operation-field]');if(!field)return;
   const operation=hasOperationSelection(form);field.hidden=!operation;
-  if(!operation){const select=field.querySelector('[name="block"]');if(select)select.value='';}
+  // Only an operative route saves the selected block.
 }
 function focusPatientEditField() {
   if(modal?.type!=='edit-patient'||!modal.focusField)return;
@@ -2589,6 +2622,7 @@ function completeCurrentStep(p, startNext=false, at=Date.now()) {
 function stopCurrentStep(p, action, at=Date.now()) {
   const step=currentStep(p);
   if(!step || !['cancel-step','postpone-step'].includes(action)) return null;
+  if(isOperationStep(step)&&p.block)step.operationBlock=p.block;
   step.state=action==='postpone-step'?'postponed':'cancelled';
   step.finishedAt=at;
   p.assignedTo=''; p.assignedToName=''; queueTeamRelease(p.id);
@@ -2624,6 +2658,7 @@ function restoreArchivedStep(shiftId, patientId, stepId) {
   const sourceStep=sourcePatient?.steps?.find(step=>step.id===stepId && isTerminalStep(step));
   if(!sourcePatient || !sourceStep) return null;
   const patient={...clone(sourcePatient),id:uid(),steps:[resetStepTracking({...clone(sourceStep),id:uid(),state:'active'})],events:[],pinned:false};
+  if(isOperationStep(sourceStep)&&sourceStep.operationBlock)patient.block=sourceStep.operationBlock;
   syncPatientPriority(patient,false);
   state.patients.push(patient);
   return patient;
@@ -2655,6 +2690,11 @@ async function handleAction(action, el, e) {
     if(permission==='granted')setTimeout(()=>checkTimedReminders(),0);
     return render(true);
   }
+  if(action==='push-enable'){
+    try {await registerTeamPush();cloud.message='Телефон подключён к уведомлениям этой смены';}
+    catch(error){cloud.message='Push не подключён: '+error.message;}
+    return render(true);
+  }
   if (action==='notifications-test') {
     const shown=await showSystemNotification('Тест: новое поручение в MedFlow');
     cloud.message=shown?'Тестовое уведомление отправлено':'Сначала разреши уведомления для MedFlow';
@@ -2663,6 +2703,7 @@ async function handleAction(action, el, e) {
   if (action==='notification-level') {
     storeUiState({notificationLevel:NOTICE_LEVELS.includes(el.value)?el.value:'all',notificationConfigVersion:1});
     cloud.message='Настройка уведомлений сохранена на этом устройстве';
+    if(pushConfigured())try{await registerTeamPush();}catch{cloud.message='Фильтр на телефоне сохранён. Для фоновых уведомлений нажми «Обновить подписку телефона» при наличии сети.';}
     if(uiState.notificationLevel!=='off')setTimeout(()=>checkTimedReminders(),0);
     return render(true);
   }
@@ -2961,7 +3002,7 @@ async function handleAction(action, el, e) {
   if(action==='from-archive'&&canEditTeam()){
     const patient=state.archive.find(s=>s.id===el.dataset.source)?.patients.find(p=>p.id===el.dataset.patient);
     if(!patient)return;
-    modal={type:'quick',surname:patient.surname,room:patient.room,target:activeTeamShift()?'inbox':'queue'};
+    modal={type:'quick',...archiveDraft(patient),target:activeTeamShift()?'inbox':'queue'};
     return render(true);
   }
   if (action==='restore-step') {
@@ -3129,7 +3170,7 @@ async function handleAction(action, el, e) {
     const fd=new FormData(form), type=fd.get('type'), urgent=fd.get('urgent')==='on', chosenTime=readTimeChoice(fd);
     const title=fd.get('title').trim() || typeLabel(type);
     const doctorId=String(fd.get('doctor')||''), doctorName=doctorId&&doctorId!=='external'?(getContacts().find(item=>item.id===doctorId)?.name||''):String(fd.get('doctor-name')||'').trim();
-    const p={id:uid(),surname:fd.get('surname').trim(),room:fd.get('room').trim(),departmentId:String(fd.get('department')||''),doctorId,doctorName,block:type==='operation'?String(fd.get('block')||''):'',transport:'',priority:'normal',pinned:false,careFlags:fd.getAll('care-flag').map(String),steps:[{id:uid(),type,title,time:chosenTime.time,timeFlexible:chosenTime.timeFlexible,state:'active',urgent,needsClarification:!fd.get('room')}],note:'',events:[]};
+    const p={id:uid(),surname:fd.get('surname').trim(),room:fd.get('room').trim(),departmentId:String(fd.get('department')||''),doctorId,doctorName,block:type==='operation'?String(fd.get('block')||''):'',transport:String(fd.get('transport')||''),priority:'normal',pinned:false,careFlags:fd.getAll('care-flag').map(String),steps:[{id:uid(),type,title,time:chosenTime.time,timeFlexible:chosenTime.timeFlexible,state:'active',urgent,needsClarification:!fd.get('room')}],note:'',events:[]};
     markPatientCreated(p); syncPatientPriority(p,urgent);
     const target=activeTeamShift()?'inbox':'queue';
     log(p,urgent?'Добавлено срочное поручение':'Создана быстрая запись');
@@ -3240,6 +3281,10 @@ window.addEventListener('offline',()=>{
 document.addEventListener?.('focusout',()=>setTimeout(()=>{
   if(pendingBackgroundRender&&!modal&&!activeEditor())requestBackgroundRender(true);
 },0));
+navigator.serviceWorker?.addEventListener?.('message',e=>{
+  if(e.data?.type==='open-inbox'&&activeTeamShift()&&e.data.shift===team.shiftId&&!modal&&!activeEditor()){view='inbox';render();}
+});
+if(typeof location!=='undefined'&&activeTeamShift()&&new URLSearchParams(location.search).get('inboxShift')===team.shiftId)view='inbox';
 document.addEventListener?.('visibilitychange',()=>{
   if(!document.hidden){
     if(activeTeamShift()&&navigator.onLine){connectTeamRealtime();syncSharedShift();}

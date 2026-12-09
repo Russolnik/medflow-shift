@@ -1,4 +1,4 @@
-const CACHE = 'medflow-shell-v74';
+const CACHE = 'medflow-shell-v75';
 const SHELL = [
   './index.html', './styles.css', './app.js', './manifest.webmanifest', './icon.svg',
   './icons/house.svg', './icons/inbox.svg', './icons/route.svg', './icons/ellipsis.svg',
@@ -56,17 +56,19 @@ self.addEventListener('push', event => {
     renotify:true,
     silent:false,
     icon:'./icon.svg',
-    data:{url:String(payload.url||'./')}
+    data:{shift:String(payload.shift||'')}
   }));
 });
 
 self.addEventListener('notificationclick', event => {
   event.notification.close();
-  const target=new URL(event.notification.data?.url||'./',self.location.href).href;
+  const shift=event.notification.data?.shift;
+  const target=new URL('./',self.location.href);
+  if(shift)target.searchParams.set('inboxShift',shift);
   event.waitUntil((async()=>{
     const windows=await self.clients.matchAll({type:'window',includeUncontrolled:true});
-    const existing=windows.find(client=>client.url.startsWith(self.location.origin));
-    if(existing){await existing.focus();if('navigate' in existing)await existing.navigate(target);return;}
-    await self.clients.openWindow(target);
+    const existing=windows.find(client=>client.url.startsWith(self.registration.scope));
+    if(existing){await existing.focus();if(shift)existing.postMessage({type:'open-inbox',shift});return;}
+    await self.clients.openWindow(target.href);
   })());
 });
