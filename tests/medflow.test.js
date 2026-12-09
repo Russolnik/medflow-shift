@@ -551,7 +551,7 @@ const step = (title, state='waiting', type='other') => ({ id:title, title, state
 
 {
   const sw = fs.readFileSync(path.join(__dirname,'..','dist','sw.js'),'utf8');
-  assert.ok(sw.includes("medflow-shell-v73"));
+  assert.ok(sw.includes("medflow-shell-v74"));
   assert.ok(sw.includes("'./index.html', './styles.css', './app.js'"));
   assert.ok(sw.includes("'./icons/house.svg'"));
   assert.ok(sw.includes("'./icons/stethoscope.svg'"));
@@ -1092,6 +1092,17 @@ async function testExplicitTeamSelection() {
   `,sandbox);
 }
 sandbox.__teamAssert=assert;
+{
+  const patient={priority:'normal',steps:[step('УЗИ','active','ultrasound'),step('Операция','waiting','operation')]};
+  const accepts=vm.runInNewContext('acceptsNotice',sandbox);
+  assert.equal(accepts('urgent',patient),false);
+  assert.equal(accepts('operation',patient),true);
+  assert.equal(accepts('important',patient),true);
+  patient.steps[1].state='cancelled';
+  assert.equal(accepts('operation',patient),false);
+  patient.steps[0].urgent=true;
+  assert.equal(accepts('urgent',patient),true);
+}
 {
   const original = sandbox.document.querySelectorAll;
   const panel = (id, open) => ({dataset:{shiftKey:id}, open});

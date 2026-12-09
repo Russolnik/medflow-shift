@@ -9,6 +9,13 @@ const TEAM_POLL_INTERVAL = 3000;
 const TEAM_LIVE_RECONNECT = 4000;
 const NOTIFICATION_LEAD_OPTIONS = [30, 20, 10, 5, 0];
 const NOTIFICATION_LOG_KEY = 'medflow-notification-log-v1';
+const NOTICE_LEVELS=['all','important','urgent','operation','timed','off'];
+function acceptsNotice(level,patient,step=currentStep(patient)){
+  const urgent=patient.priority==='urgent'||Boolean(step?.urgent);
+  const operation=(patient.steps||[]).some(s=>isOperationStep(s)&&!isTerminalStep(s));
+  const timed=Boolean(step?.time);
+  return level==='all'||(level==='urgent'&&urgent)||(level==='operation'&&operation)||(level==='timed'&&timed)||(level==='important'&&(urgent||operation||timed));
+}
 const SUPABASE_URL = 'https://lzntgijkwzrptvkgetyx.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_VwHAjChFPXOxMVpomhYwCw_JjfL7ryV';
 const AUTH_REDIRECT_ORIGINS = new Set(['https://russolnik.github.io','https://medflow-shift.onrender.com']);
@@ -174,7 +181,7 @@ function loadUiState() {
     return {
       fabCollapsed:Boolean(value.fabCollapsed),
       continuedShift:String(value.continuedShift||''),
-      notificationLevel:notificationConfigVersion>=1&&['important','all','off'].includes(value.notificationLevel)?value.notificationLevel:'all',
+      notificationLevel:notificationConfigVersion>=1&&NOTICE_LEVELS.includes(value.notificationLevel)?value.notificationLevel:'all',
       notificationLeadTimes:[...new Set(leadTimes)].sort((a,b)=>b-a),
       notificationConfigVersion:1,
       view:APP_VIEWS.includes(value.view)?value.view:'today'
@@ -328,6 +335,7 @@ async function checkTimedReminders(now=Date.now()) {
   const sent=[];
   try {
     for(const candidate of timedNotificationCandidates(state,now)) {
+      if(!acceptsNotice(uiState.notificationLevel,candidate.patient,candidate.step))continue;
       const message=timedReminderMessage(candidate);
       markReminderThresholds(candidate,now);
       showTeamNotice(message,true,'today',false);
@@ -359,8 +367,9 @@ function announceIncoming(previous, remote) {
     notificationLog[key]=Date.now();
     storeNotificationLog();
     const notice=teamChangeSummary({incoming:[]},{incoming:[item]});
-    if(uiState.notificationLevel==='off'||(uiState.notificationLevel==='important'&&!notice.important))continue;
-    showTeamNotice(notice.message,notice.important,'inbox',true,key);
+    if(!acceptsNotice(uiState.notificationLevel,item))continue;
+    const operation=acceptsNotice('operation',item);
+    showTeamNotice(operation?'Операция · '+notice.message:notice.message,notice.important||operation,'inbox',true,key);
   }
 }
 function showTeamNotice(message='Общая смена обновлена', important=false, target='', allowSystem=true, eventKey='') {
@@ -721,7 +730,7 @@ async function syncSharedShift({preferRemote=false,initial=false}={}) {
     if(changeSummary) {
       markAddedTimedReminders(localBeforeSync,remote.payload);
       if(changeSummary.target==='inbox')announceIncoming(localBeforeSync,remote.payload);
-      else showTeamNotice(changeSummary.message,changeSummary.important,changeSummary.target);
+      else if(['all','important'].includes(uiState.notificationLevel))showTeamNotice(changeSummary.message,changeSummary.important,changeSummary.target);
     }
     teamPendingRemote=false;
     await fetchTeamMembers(); clearCloudRetry();
@@ -1816,6 +1825,7 @@ function historyPatientCard(patient, source='current') {
   return `<article class="history-patient">
     <div class="history-patient-head"><b>${esc(patient.surname || 'Без фамилии')} <span>· п.${esc(patient.room || '?')}</span></b><small>${esc(patient.transport || 'способ не указан')}${doctor?` · врач ${esc(doctor.name)}`:''}</small></div>
     <div class="history-steps">${steps.map(step=>historyStepView(step,patient,source)).join('')}</div>
+    ${canEditTeam()?`<button class="secondary-btn" data-action="edit-route" data-patient="${esc(patient.id)}">Добавить этап сегодня</button>`:''}
   </article>`;
 }
 
@@ -1842,6 +1852,7 @@ function archivedRoute(patient,shiftKey,index,source,closedAt) {
     <summary><div><b>${esc(patient.surname)} · п.${esc(patient.room||'?')}</b><span>${esc(route||'Маршрут не записан')}</span></div><i class="toggle-chevron" aria-hidden="true"></i></summary>
     <div class="shift-details"><p>${[patient.transport,blockLabel(patient.block),patient.doctorName].filter(Boolean).map(esc).join(' · ')}</p>
     ${patient.steps.map(s=>historyStepView(s,patient,source,closedAt||s.finishedAt||s.startedAt||0)).join('')}
+    ${canEditTeam()?`<button class="secondary-btn" data-action="from-archive" data-source="${esc(source)}" data-patient="${esc(patient.id)}">Записать на сегодня</button>`:''}
     <h3>Действия сотрудников</h3>${events.map(e=>`<div class="history-step"><b>${e.at?fmtClock(e.at):'Время не записано'} · ${esc(e.byName||'Имя не записано')}</b><p>${esc(e.text||'')}</p></div>`).join('')||'<p>В этой карточке нет записанных действий.</p>'}
     </div></details>`;
 }
@@ -1896,9 +1907,12 @@ function notificationSettingsView() {
       <label><span>Какие поручения показывать</span><select data-notification-level>
         <option value="all" ${uiState.notificationLevel==='all'?'selected':''}>Все новые поручения</option>
         <option value="important" ${uiState.notificationLevel==='important'?'selected':''}>Только важные</option>
+        <option value="urgent" ${uiState.notificationLevel==='urgent'?'selected':''}>Только срочные</option>
+        <option value="operation" ${uiState.notificationLevel==='operation'?'selected':''}>С операцией в маршруте</option>
+        <option value="timed" ${uiState.notificationLevel==='timed'?'selected':''}>Ко времени</option>
         <option value="off" ${uiState.notificationLevel==='off'?'selected':''}>Выключить</option>
       </select></label>
-      <small>Важные — срочные, назначенные по времени и переданные лично вам.</small>
+      <small>Важные поручения включают срочные, операции и задачи ко времени.</small>
     </div>
     <fieldset class="notification-leads" ${uiState.notificationLevel==='off'?'disabled':''}>
       <legend>Напоминать до указанного времени</legend>
@@ -2306,8 +2320,8 @@ function modalView() {
       <h2>Быстрая запись</h2><p class="modal-sub">Сейчас — только главное. Маршрут можно дополнить позже.</p>
       <form id="quick-form" class="quick-form">
         ${entryTargetChoice(modal.target)}
-        <div class="field"><label>Фамилия</label><input required name="surname" placeholder="Иванов" autofocus /></div>
-        <div class="field"><label>Палата</label><input name="room" placeholder="Можно позже" /></div>
+        <div class="field"><label>Фамилия</label><input required name="surname" value="${esc(modal.surname||'')}" placeholder="Иванов" autofocus /></div>
+        <div class="field"><label>Палата</label><input name="room" value="${esc(modal.room||'')}" placeholder="Можно позже" /></div>
         <div class="field"><label>Что сейчас</label><select name="type">${directionOptions('', true)}</select></div>
         <div class="field operation-field" data-operation-field hidden><label>Оперблок</label><select name="block"><option value="">Не указан</option><option value="op">Оперблок (ОПРБЛК)</option><option value="angio">Ангиоблок (АНГБЛК)</option></select></div>
         ${timeChoice('time',{},'Время')}
@@ -2647,7 +2661,7 @@ async function handleAction(action, el, e) {
     return render(true);
   }
   if (action==='notification-level') {
-    storeUiState({notificationLevel:['important','all','off'].includes(el.value)?el.value:'all',notificationConfigVersion:1});
+    storeUiState({notificationLevel:NOTICE_LEVELS.includes(el.value)?el.value:'all',notificationConfigVersion:1});
     cloud.message='Настройка уведомлений сохранена на этом устройстве';
     if(uiState.notificationLevel!=='off')setTimeout(()=>checkTimedReminders(),0);
     return render(true);
@@ -2943,6 +2957,12 @@ async function handleAction(action, el, e) {
     else if(s.state==='in_or') { s.state='in_progress'; delete s.arrivedAt; log(p,'Отменена отметка доставки в оперблок'); }
     else if(s.state==='in_progress') { s.state='active'; delete s.startedAt; delete s.preopCheck; if(s.documents) delete s.documents.start; p.assignedTo='';p.assignedToName='';queueTeamRelease(p.id);log(p,'Отменено начало сопровождения'); }
     modal={type:'details',patient:p.id}; save(); return render(true);
+  }
+  if(action==='from-archive'&&canEditTeam()){
+    const patient=state.archive.find(s=>s.id===el.dataset.source)?.patients.find(p=>p.id===el.dataset.patient);
+    if(!patient)return;
+    modal={type:'quick',surname:patient.surname,room:patient.room,target:activeTeamShift()?'inbox':'queue'};
+    return render(true);
   }
   if (action==='restore-step') {
     if(el.dataset.source && el.dataset.source!=='current') {
